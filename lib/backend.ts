@@ -32,8 +32,8 @@ export function safe(req:Request,format="application/json"){
 export function configured(){
  return Boolean(env.PAYMOB_PUBLIC_KEY && env.PAYMOB_SECRET_KEY && env.PAYMOB_HMAC_SECRET && /^[1-9]\d*$/.test(env.PAYMOB_INTEGRATION_ID||"") && /^https:\/\/[a-z0-9.-]+$/i.test(env.STORE_PUBLIC_URL||""));
 }
-export async function getStore():Promise<Store>{
- const store=await db.store();
+export async function getStore(settingsRead?:ReturnType<typeof db.readSettings>):Promise<Store>{
+ const store=await db.store(settingsRead);
  // Recognize the previous default without overwriting a custom name or writing to Supabase.
  const settings=/^luna(?:[ -]store)?$/i.test(store.settings.name.trim())
   ? {...store.settings,name:storeName} : store.settings;

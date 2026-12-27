@@ -16,9 +16,10 @@ const originalCategories=["حُلي","شنط","ساعات","نظارات","إك�
 const categoryId=z.number().int().nonnegative().max(2147483647);
 const categoryList=z.array(z.object({id:categoryId,name:z.string().trim().min(1).max(48)}))
  .refine(items=>new Set(items.map(c=>c.id)).size===items.length);
+const inventorySchema=z.record(z.number().int().nonnegative().max(9999999));
 const settingsRow=z.object({
  revision:z.number().int().positive(),
- data:settingsSchema.extend({categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
+ data:settingsSchema.extend({checkoutRevision:z.number().int().positive().optional(),inventory:inventorySchema.optional(),categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
 });
 function unpack(record:unknown){
  const {data,revision}=settingsRow.parse(record);
@@ -89,14 +90,18 @@ export function database(config:Config){
  async function readSettings(){
   return unpack(one(await rows("luna_settings",{id:"eq.1",select:"revision,data"})));
  }
- async function store(){
-  const [current,items]=await Promise.all([readSettings(),products()]);
-  return {...current.publicData,products:items};
+ async function store(currentSettings=readSettings()){
+  const [current,items]=await Promise.all([currentSettings,products()]);
+  return {...current.publicData,revision:current.data.checkoutRevision??current.revision,products:items};
  }
- async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}){
+ async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;
+  const next={...data,...changes};
+  // A private stock count must not invalidate a customer's open checkout.
+  if("inventory" in changes)next.checkoutRevision=data.checkoutRevision??revision;
+  else delete next.checkoutRevision;
   const row=one(await rows("luna_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
-   "PATCH",{data:{...data,...changes},revision:revision+1}));
+   "PATCH",{data:next,revision:revision+1}));
   return row?unpack(row).publicData:null;
  }
  async function categoryInUse(id:number){

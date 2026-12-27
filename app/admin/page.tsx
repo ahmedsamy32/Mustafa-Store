@@ -2,8 +2,12 @@
 import {useState,useEffect} from "react";
 import {Package,ShoppingBag,Settings2,LayoutGrid,Trash2,Plus,RefreshCw,Camera,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand,Modal,Select} from "../ui";
-import {storeName,request,categoryPath,type Category,methods,numberOf,money,payments,states,normalize,type Product,type Order,type Store} from "@/lib/catalog";
+import {storeName,request,categoryPath,type Category,numberOf,money,normalize,type Product,type Order,type Store} from "@/lib/catalog";
+import {Overview} from "./Overview";
+import {Orders} from "./Orders";
+import type {Inventory} from "@/lib/order-tools";
 import "./style.css";
+import "./orders.css";
 
 async function upload(file:File){
  if(!file.type.startsWith("image/")||file.size>16000000)throw new Error("اختار صورة حجمها أقل من ١٦ ميجابايت.");
@@ -96,28 +100,6 @@ function Categories({store,disabled,done}:{store:Store;disabled:boolean;done:(re
  </section>
 }
 
-function OrderCard({o,change}:{o:Order;change:(order:Order)=>void}){
- const [err,fail]=useState(""),[busy,wait]=useState(false);
- async function submit(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();const data=new FormData(e.currentTarget);
-  wait(true);fail("");
-  try{change(await request("admin",{type:"order",id:o.id,status:data.get("status"),paid:data.has("paid")}))}catch(e){fail((e as Error).message)}finally{wait(false)}
- }
- return <details className="order"><summary><bdi>#{numberOf(o.id)}</bdi> · {o.customer.name} · {money(o.total)} · {states[o.status]} · {payments[o.payment]}</summary>
- <time>{new Date(o.created).toLocaleString("ar-EG",{timeZone:"Africa/Cairo"})}</time>
- <p><bdi>{o.customer.phone}</bdi> · {o.customer.city} · {o.customer.address}</p><p>{o.customer.note}</p>
- {o.items.map(p=><div key={p.id} className="pair">{p.name} × {p.count}<span>{money(p.price*p.count)}</span></div>)}
- <div className="pair">الشحن<span>{money(o.shipping)}</span></div>
- <div className="pair"><b>{methods[o.method]}</b><b>{money(o.total)}</b></div>
- {o.reference&&<p className="transfer">رقم عملية التحويل <bdi>{o.reference}</bdi>. راجع وصول المبلغ في حسابك قبل اعتماد الدفع.</p>}
- <form onSubmit={submit}>
- {o.method!=="card"&&o.payment!=="paid"&&<label className="checklabel"><input type="checkbox" name="paid"/>تأكدت من استلام المبلغ بالكامل</label>}
- <label>حالة الطلب<Select name="status" defaultValue={o.status}>{Object.entries(states).map(([v,k])=><option key={v} value={v}>{k}</option>)}</Select></label>
- {err&&<p role="alert" className="error">{err}</p>}
- <button disabled={busy} className="primary">حفظ حالة الطلب</button>
- </form></details>
-}
-
 type LoginMode="supabase"|"gateway"|"unconfigured";
 function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
  const [pending,setPending]=useState(false),[issue,setIssue]=useState(""),[visible,show]=useState(false);
@@ -157,15 +139,25 @@ function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
 export default function Admin(){
  const [mode,setMode]=useState<LoginMode|null>(null);
  const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[busy,wait]=useState(false);
- const [tab,choose]=useState(0),[active,edit]=useState<Product|null>(null),[query,search]=useState(""),[more,pages]=useState(false),[saved,notify]=useState("");
- async function reload(offset=0){
+ const [tab,choose]=useState(0),[active,edit]=useState<Product|null>(null),[query,search]=useState(""),[saved,notify]=useState("");
+ const [inventory,setInventory]=useState<Inventory>({});
+ async function reload(){
   fail("");wait(true);notify("");
   try{
-   const r=await request("admin?offset="+offset);load(r.store);setMode(r.loginMode);
-   list(offset?[...orders,...r.orders]:r.orders);pages(r.orders.length===50);
+   const r=await request("admin?offset=0");
+   // Use a complete snapshot for instant search, totals and export, even past the first 50.
+   const snapshot=new Map<string,Order>();
+   let batch:Order[]=r.orders,offset=0;
+   while(batch.length){
+    for(const order of batch)snapshot.set(order.id,order);
+    offset+=batch.length;
+    if(batch.length<50)break;
+    batch=(await request("admin?ordersOnly=1&offset="+offset)).orders;
+   }
+   load(r.store);setMode(r.loginMode);list(Array.from(snapshot.values()));setInventory(r.inventory);
   }catch(e){
    const err=e as Error & {status?:number;loginMode?:LoginMode};
-   if(err.status===403){load(null);list([]);edit(null);setMode(err.loginMode??"unconfigured")}
+   if(err.status===403){load(null);list([]);setInventory({});edit(null);setMode(err.loginMode??"unconfigured")}
    else fail(err.message);
   }finally{wait(false)}
  }
@@ -173,7 +165,7 @@ export default function Admin(){
   wait(true);fail("");
   try{
    await request("admin/session",{action:"logout"});
-   load(null);list([]);edit(null);choose(0);search("");notify("");pages(false);
+   load(null);list([]);edit(null);choose(0);search("");notify("");setInventory({});
   }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{reload()},[]);
@@ -197,12 +189,15 @@ export default function Admin(){
  const filtered=products.filter(p=>normalize(p.name+" "+(names.get(p.category)??"بدون قسم")).includes(normalize(query)));
  return <div className="admin">
  <div className="admin-head pair"><a href="/"><Brand name={s.name}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
- <div className="pair"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>reload()} disabled={busy}><RefreshCw size={20}/></button></div>
+ <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>reload()} disabled={busy}><RefreshCw size={20}/></button></div>
+ <Overview store={store} inventory={inventory} busy={busy} orders={orders} onSave={(next,revision)=>{
+  setInventory(next);load({...store,revision});fail("");notify("تم حفظ كميات المخزون.");
+ }}/>
  <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}
- {tab===0&&<section>{!orders.length&&<div className="empty"><Package className="stamp"/><h3>لا توجد طلبات حتى الآن</h3><p>أول طلب هيوصل هنا بمجرد تسجيله في المتجر.</p></div>}
- {orders.map(o=><OrderCard key={o.id} o={o} change={order=>{list(orders.map(x=>x.id===o.id?order:x));notify("تم تحديث الطلب رقم "+numberOf(o.id))}}/>)}
- {more&&<button disabled={busy} className="secondary" onClick={()=>reload(orders.length)}>طلبات أقدم</button>}</section>}
+ {tab===0&&<Orders orders={orders} store={s.name} change={order=>{
+  list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id));
+ }}/>}
  {tab===1&&<section>
  <div className="pair"><h3>المنتجات ({products.length})</h3><button className="primary" disabled={!categories.length||busy} onClick={()=>edit({id:crypto.randomUUID(),category:categories[0].id,name:"",photo:"",price:0,old:0,shown:true,recent:true,description:""})}><Plus size={18}/>إضافة منتج</button></div>
  {!categories.length&&<p className="muted">أضف قسمًا من تبويب الأقسام أولًا.</p>}

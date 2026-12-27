@@ -23,14 +23,18 @@ const action=z.discriminatedUnion("type",[
  z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,revision:z.number().int().positive()}),
  z.object({type:z.literal("deleteCategory"),id:categoryId,revision:z.number().int().positive()}),
  z.object({type:z.literal("product"),value:product,create:z.boolean()}),
+ z.object({type:z.literal("inventory"),revision:z.number().int().positive(),
+  changes:z.array(z.object({id:z.string().min(1).max(50),quantity:z.number().int().min(0).max(9999999).nullable()})).min(1).max(150)}),
  z.object({type:z.literal("order"),id:z.string().uuid(),status:z.nativeEnum({new:"new",confirmed:"confirmed",sent:"sent",delivered:"delivered",cancelled:"cancelled"} as const),paid:z.boolean()})
 ]);
 async function handleGET(req:Request){
  if(!await owner(req))return denied();
  const offset=Number(new URL(req.url).searchParams.get("offset"))||0;
  if(!Number.isSafeInteger(offset)||offset<0)return invalid();
- const [store,orders]=await Promise.all([getStore(),db.orders(offset)]);
- return json({store,orders,loginMode});
+ if(new URL(req.url).searchParams.get("ordersOnly")==="1")return json({orders:await db.orders(offset)});
+ const settingsRead=db.readSettings();
+ const [store,orders,current]=await Promise.all([getStore(settingsRead),db.orders(offset),settingsRead]);
+ return json({store:{...store,revision:current.revision},orders,inventory:current.data.inventory??{},loginMode});
 }
 async function handlePOST(req:Request){
  if(!safe(req)||!await owner(req))return denied();
@@ -40,10 +44,23 @@ async function handlePOST(req:Request){
  if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("أدخل اسم قسم واضحًا من ١ إلى ٤٨ حرفًا.");
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
- if(a.type==="settings"||a.type==="category"||a.type==="deleteCategory"){
+ if(a.type==="settings"||a.type==="category"||a.type==="deleteCategory"||a.type==="inventory"){
   const current=await db.readSettings();
   const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. حدّث الصفحة وحاول من جديد.",409);
   if(a.revision!==current.revision)return conflict();
+  if(a.type==="inventory"){
+   const {products}=await db.store(Promise.resolve(current));
+   const ids=new Set(products.map(p=>p.id));
+   const inventory=new Map(Object.entries(current.data.inventory??{}));
+   for(const {id,quantity} of a.changes){
+    if(!ids.has(id))return error("أحد المنتجات غير موجود. حدّث البيانات وحاول مرة أخرى.",409);
+    if(quantity===null)inventory.delete(id);
+    else inventory.set(id,quantity);
+   }
+   const value=Object.fromEntries(inventory);
+   const saved=await db.saveSettings(current,{inventory:value});
+   return saved?json({inventory:value,revision:saved.revision}):conflict();
+  }
   if(a.type==="settings"){
    if(a.value.cards&&!configured())return error("يجب إعداد مفاتيح Paymob وعنوان المتجر العام أولًا.");
    const saved=await db.saveSettings(current,a.value);
