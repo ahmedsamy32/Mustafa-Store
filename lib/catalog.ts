@@ -1,0 +1,24 @@
+export const categories = ["حُلي", "شنط", "ساعات", "نظارات", "إكسسوارات الشعر", "إكسسوارات الموبايل"];
+export const methods = { cod:"الدفع عند الاستلام",instapay:"إنستا باي",cash:"فودافون كاش",card:"بطاقة بنكية عبر Paymob" };
+export type Method = keyof typeof methods;
+export const states = { new:"جديد",confirmed:"مؤكد",sent:"خرج للشحن",delivered:"تم التسليم",cancelled:"ملغي" };
+export const payments = {pending:"بانتظار الدفع", review:"بانتظار مراجعة التحويل",paid:"مدفوع",failed:"لم يكتمل الدفع",reversed:"استرداد أو إلغاء بنكي"};
+export type Product = {id:string; name:string; description:string; price:number; old:number; category:number; photo:string; recent:boolean; shown:boolean}
+export type Settings = {name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
+export type Store = {settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
+export type Line = {id:string; name:string; price:number; count:number}
+export type Order = {id:string; created:number; items:Line[]; customer:{name:string;phone:string; city:string;address:string;note:string; email:string}; total:number;shipping:number;method:Method;reference:string;status:keyof typeof states;payment:keyof typeof payments};
+export const storeName="Mustafa-Store";
+export const initial:Store={settings:{name:storeName,shipping:60,whatsapp:"",instapay:"",cash:"",cards:false},products:[],revision:0,cardReady:false,owner:false};
+export const money=(a:number)=>a.toLocaleString("en-US")+" ج.م";
+export const digits=(s:string)=>s.replace(/[٠-٩۰-۹]/g,x=>String(x.charCodeAt(0)&15));
+export const numberOf=(id:string)=>id.slice(0,8).toUpperCase();
+export const normalize=(s:string)=>s.trim().toLowerCase().replace(/[ً-ْـ]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي");
+export const mobile=/^01[0125][0-9]{8}$/;
+export function phone(s:string){return digits(s).replace(/[\s()-]/g,"").replace(/^(?:\+?20|0020)1/,"01")}
+export async function request(path:string,body?:unknown){
+ const r=await fetch("/api/"+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const result:any=await r.json().catch(()=>null);
+ if(!r.ok || !result) throw new Error(result?.error||"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.");
+ return result;
+}

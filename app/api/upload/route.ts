@@ -1,0 +1,12 @@
+import {env} from "cloudflare:workers";
+import {json,owner,error,safe} from "@/lib/backend";
+export async function POST(req:Request){
+ if(!owner(req)||!safe(req,"image/webp"))return error("غير مصرح برفع الصور.",403);
+ if(Number(req.headers.get("content-length"))>3000000)return error("الصورة كبيرة جدًا.",413);
+ const data=await req.arrayBuffer();
+ const head=new TextDecoder().decode(data.slice(0,12));
+ if(data.byteLength>3000000||head.slice(0,4)!=="RIFF"||head.slice(8,12)!=="WEBP")return error("تعذّر قراءة الصورة.");
+ const key=crypto.randomUUID();
+ await env.BUCKET.put(key,data,{httpMetadata:{contentType:"image/webp"}});
+ return json({photo:"/api/image/"+key});
+}

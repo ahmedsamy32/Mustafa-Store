@@ -1,0 +1,9 @@
+import {withDatabase} from "@/lib/backend";
+import {getStore,json,owner} from "@/lib/backend";
+export const dynamic="force-dynamic";
+async function handleGET(req:Request){
+ const store=await getStore();
+ return json({...store,owner:owner(req),products:store.products.filter(p=>p.shown)});
+}
+
+export const GET=withDatabase(handleGET);

@@ -1,0 +1,156 @@
+import {registerHooks} from "node:module";
+import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
+import {initial} from "./fixtures.mjs";
+
+// No live credentials or network calls in this suite.
+const mocked={STORE_OWNER_EMAIL:"owner@example.test",SUPABASE_URL:"https://shop.test",SUPABASE_SECRET_KEY:"sb_secret_test"};
+globalThis.storeTest=mocked;
+registerHooks({
+ resolve(specifier,context,next){
+  if(specifier==="cloudflare:workers")return {shortCircuit:true,url:"data:text/javascript,export const env=globalThis.storeTest"};
+  if(specifier.startsWith("@/lib/"))return {shortCircuit:true,url:new URL("../"+specifier.slice(2)+".ts",import.meta.url).href};
+  if(specifier==="./catalog"||specifier==="./supabase")return next(specifier+".ts",context);
+  return next(specifier,context);
+ }
+});
+const shop=await import("../app/api/shop/route.ts");
+const admin=await import("../app/api/admin/route.ts");
+const orders=await import("../app/api/orders/route.ts");
+const webhook=await import("../app/api/paymob/route.ts");
+const upload=await import("../app/api/upload/route.ts");
+const tables={
+ luna_settings:[{id:1,revision:1,data:initial.settings}],
+ luna_products:initial.products.map((p,i)=>({...p,position:100-i})),
+ luna_orders:[]
+};
+const state=initial, byId=id=>tables.luna_orders.find(o=>o.id===id);
+let failure="";
+globalThis.fetch=async(input,init)=>{
+ const url=new URL(input);
+ if(url.hostname==="accept.paymob.com"){
+  const payload=JSON.parse(init.body);
+  assert.equal(payload.amount,70000);
+  assert.equal(payload.currency,"EGP");
+  return Response.json({client_secret:"test_session",intention_order_id:22});
+ }
+ assert.equal(url.origin,"https://shop.test");
+ assert.equal(init.headers.apikey,"sb_secret_test");
+ assert.equal(init.redirect,"error");
+ const q=url.searchParams, table=tables[url.pathname.split("/").pop()];
+ assert.ok(table);
+ const payload=init.body&&JSON.parse(init.body);
+ let selected=table.slice();
+ for(const [key,filter] of q){
+  if(["select","limit","offset","order"].includes(key))continue;
+  const [op,...parts]=filter.split("."), value=parts.join(".");
+  selected=selected.filter(r=>op==="eq"?String(r[key])===value:op==="neq"?String(r[key])!==value:value.slice(1,-1).split(",").includes(r[key]));
+ }
+ if(init.method!=="GET"){
+  assert.equal(init.headers.Prefer,"return=representation");
+  if(failure==="offline")throw Error("offline");
+  if(failure==="denied")return Response.json({code:"42501"},{status:403});
+  if(failure==="empty")return Response.json([]);
+  if(init.method==="POST"){
+   if(table.some(r=>r.id===payload.id))return Response.json({code:"23505"},{status:409});
+   table.push(payload);
+   selected=[payload];
+  }else{
+   assert.equal(init.method,"PATCH");
+   selected.forEach(row=>Object.assign(row,payload));
+  }
+ }
+ if(q.has("order")){
+  const key=q.get("order").split(".")[0];
+  selected.sort((a,b)=>b[key]-a[key]);
+ }
+ selected=selected.slice(Number(q.get("offset")||0)).slice(0,Number(q.get("limit")??1000));
+ const keys=q.get("select").split(",");
+ return Response.json(selected.map(row=>Object.fromEntries(keys.map(k=>[k,row[k]]))));
+};
+function make(body,owner=false,signature=''){
+ return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
+}
+const body={id:crypto.randomUUID(),revision:1,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2}]};
+assert.equal((await admin.GET(make())).status,403);
+assert.equal((await admin.POST(make({type:"settings"}))).status,403);
+const dashboard=await admin.GET(make(undefined,true));
+assert.equal(dashboard.status,200);
+assert.equal((await dashboard.json()).store.settings.name,"Mustafa-Store");
+assert.equal((await (await shop.GET(make())).json()).settings.name,"Mustafa-Store");
+assert.equal(tables.luna_settings[0].data.name,"LUNA");
+assert.equal((await (await shop.GET(make())).json()).products.length,18);
+assert.equal((await orders.POST(make({...body,total:1}))).status,409);
+assert.equal((await orders.POST(make({...body,method:"card"}))).status,400);
+assert.equal((await orders.POST(make({...body,method:"cash",reference:"12345"}))).status,400);
+assert.equal((await orders.POST(make(body))).status,200);
+assert.equal((await orders.POST(make(body))).status,200);
+assert.equal(tables.luna_orders.length,1);
+assert.equal((await byId(body.id)).total,700);
+assert.equal((await byId(body.id)).customer.phone,"01000000000");
+const updated={...state.settings,instapay:"demo@instapay",name:"Demo"};
+assert.equal((await admin.POST(make({type:"settings",revision:1,value:updated},true))).status,200);
+assert.equal((await (await shop.GET(make())).json()).settings.name,"Demo");
+const product={...initial.products[1],price:875};
+assert.equal((await admin.POST(make({type:"product",value:product,create:false},true))).status,200);
+assert.equal((await (await shop.GET(make())).json()).products[1].price,875);
+const manual={...body,id:crypto.randomUUID(),revision:2,method:"instapay",reference:"1234567"};
+assert.equal((await orders.POST(make(manual))).status,200);
+assert.equal((await byId(manual.id)).payment,"review");
+const change={type:"order",id:manual.id,status:"confirmed",paid:false};
+assert.equal((await admin.POST(make(change,true))).status,400);
+assert.equal((await admin.POST(make({...change,paid:true},true))).status,200);
+assert.equal((await byId(manual.id)).payment,"paid");
+Object.assign(mocked,{PAYMOB_INTEGRATION_ID:"555",PAYMOB_SECRET_KEY:"example",PAYMOB_HMAC_SECRET:"local-only",PAYMOB_PUBLIC_KEY:"demo",STORE_PUBLIC_URL:"https://shop.test"});
+assert.equal((await admin.POST(make({type:"settings",value:updated,revision:1},true))).status,409);
+assert.equal((await admin.POST(make({type:"settings",value:{...updated,cards:true},revision:2},true))).status,200);
+const card={...body,id:crypto.randomUUID(),method:"card",revision:3,customer:{...body.customer,email:"customer@example.test"}};
+const pay=await (await orders.POST(make(card))).json();
+assert.equal(new URL(pay.url).hostname,"accept.paymob.com");
+assert.equal((await byId(card.id)).payment,"pending");
+const payload={type:"TRANSACTION",obj:{amount_cents:70000,created_at:"today",currency:"EGP",error_occured:false,has_parent_transaction:false,id:191,integration_id:555,is_3d_secure:true,is_auth:false,is_capture:false,is_refunded:false,is_standalone_payment:true,is_voided:false,order:{id:22},owner:42,pending:false,source_data:{pan:"0000",sub_type:"Visa",type:"card"},success:true}};
+const digest=createHmac("sha512",mocked.PAYMOB_HMAC_SECRET).update("70000todayEGPfalsefalse191555truefalsefalsefalsetruefalse2242false0000Visacardtrue").digest("hex");
+assert.equal((await webhook.POST(make(payload,false,"?hmac=wrong"))).status,403);
+assert.equal((await byId(card.id)).payment,"pending");
+assert.equal((await webhook.POST(make(payload,false,"?hmac="+digest))).status,200);
+assert.equal((await byId(card.id)).payment,"paid");
+const receipt=await (await orders.GET(new Request("https://shop.test/api/orders?id="+card.id))).json();
+assert.equal(receipt.payment,"paid");
+assert.deepEqual(Object.keys(receipt).sort(),["id","method","payment","status","total"]);
+assert.equal((await admin.POST(make({type:"order",id:card.id,status:"confirmed",paid:false},true))).status,200);
+const another={...body,id:crypto.randomUUID(),revision:3};
+const duplicates=await Promise.all([orders.POST(make(another)),orders.POST(make(another))]);
+assert.deepEqual(duplicates.map(x=>x.status),[200,200]);
+const report=await (await admin.GET(make(undefined,true))).json();
+assert.equal(report.orders.length,4);
+const variant={...product,id:"sample-add",name:"سوار وردي 🌙",shown:false};
+assert.equal((await admin.POST(make({type:"product",create:true,value:variant},true))).status,200);
+assert.equal((await (await shop.GET(make())).json()).products.length,18);
+assert.equal((await admin.POST(make({type:"product",create:false,value:{...variant,shown:true}},true))).status,200);
+assert.equal((await (await shop.GET(make())).json()).products[0].name,variant.name);
+
+assert.equal((await admin.POST(make({type:"product",create:true,value:variant},true))).status,409);
+assert.equal(tables.luna_products.length,19);
+assert.equal((await admin.POST(make({type:"settings",revision:3,value:{...updated,cash:"01000000000",shipping:80}},true))).status,200);
+const cash={...body,id:crypto.randomUUID(),revision:4,method:"cash",reference:"abc123",total:720};
+assert.equal((await orders.POST(make(cash))).status,200);
+assert.equal((await (await admin.GET(make(undefined,true))).json()).orders.find(o=>o.id===cash.id).shipping,80);
+assert.equal((await admin.POST(make({...change,id:cash.id,paid:true},true))).status,200);
+const {db}=await import("../lib/backend.ts");
+assert.deepEqual(await db.check(),{products:19,revision:4});
+await db.setPayment("22","191","failed");
+assert.equal(byId(card.id).payment,"paid");
+await db.setPayment("22","191","reversed");
+assert.equal(byId(card.id).payment,"reversed");
+assert.equal((await upload.POST(make({}))).status,403);
+assert.equal((await orders.POST(make({...cash,customer:{...another.customer,name:"مختلف"}}))).status,409);
+const testOrder={...another,revision:4,total:720,id:crypto.randomUUID()};
+for(failure of ["offline","empty","denied"]){
+ assert.equal((await orders.POST(make(testOrder))).status,503);
+ assert.equal(byId(testOrder.id),undefined);
+}
+failure="";
+delete mocked.SUPABASE_SECRET_KEY;
+assert.equal((await orders.POST(make(testOrder))).status,503);
+assert.equal((await shop.GET(make())).status,503);
+console.log("PASS | isolated Supabase REST simulation: catalog, settings, shipping, hidden items, permissions, checkout, duplicate handling, data privacy, payment reviews, Paymob, failed writes");

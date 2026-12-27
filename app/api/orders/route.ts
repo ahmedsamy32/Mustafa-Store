@@ -1,0 +1,58 @@
+import {withDatabase} from "@/lib/backend";
+import {z} from "zod";
+import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
+import {mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
+import {startPayment} from "@/lib/paymob";
+export const dynamic="force-dynamic";
+const input=z.object({
+ id:z.string().uuid(),revision:z.number().int().nonnegative(),
+ customer:z.object({
+  name:z.string().trim().min(2).max(90),phone:z.string().transform(phone).refine(n=>mobile.test(n)),
+  address:z.string().trim().min(6).max(300),city:z.string().trim().min(2).max(60),
+  note:z.string().trim().max(300),email:z.string().trim().max(150)
+ }),
+ method:z.enum(["cod","instapay","cash","card"]),reference:z.string().trim().transform(digits).pipe(z.string().max(75)),
+ total:z.number().int().positive().max(1000000),
+ items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
+});
+async function handleGET(req:Request){
+ const id=new URL(req.url).searchParams.get("id");
+ if(!id||!z.string().uuid().safeParse(id).success)return invalid();
+ const order=await db.status(id);
+ return order?json(order):error("الطلب غير موجود.",404);
+}
+async function handlePOST(req:Request){
+ if(!safe(req)||Number(req.headers.get("content-length")||0)>35000)return invalid();
+ const result=input.safeParse(await req.json().catch(()=>null));
+ if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
+ const {id,customer,method,items,total,reference,revision}=result.data;
+ const store=await getStore();
+ const {settings}=store;
+ const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
+ if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
+ const lines:Line[]=[];
+ for(const l of items){
+  const p=store.products.find(x=>x.id===l.id&&x.shown);
+  if(!p||p.price!==l.price)return changed();
+  lines.push({id:p.id,count:l.count,price:p.price,name:p.name});
+ }
+ if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+settings.shipping)return changed();
+ const manual=method==="instapay"||method==="cash";
+ if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
+ if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
+ const order:Order={id,created:Date.now(),customer,items:lines,shipping:settings.shipping,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
+ if(method==="card"){
+  if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. راجعي حالة الطلب.",409);
+  try{
+   const {gateway,url}=await startPayment(order);
+   await db.insert({...order,gateway_order:gateway});
+   return json({id,url});
+  }catch{return error("تعذّر بدء الدفع بالبطاقة. حاولي لاحقًا أو اختاري الدفع عند الاستلام.",502)}
+ }
+ await db.insert(order);
+ return json({id});
+}
+
+export const GET=withDatabase(handleGET);
+
+export const POST=withDatabase(handlePOST);
