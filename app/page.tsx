@@ -7,7 +7,7 @@ export default async function Page(){
  const h=await headers();
  try{
   const store=await getStore();
-  const data={...store,owner:owner({headers:h}),products:store.products.filter(p=>p.shown)};
+  const data={...store,owner:await owner({headers:h}),products:store.products.filter(p=>p.shown)};
   return <Storefront start={data}/>;
  }catch{
   console.error("Could not load store data");

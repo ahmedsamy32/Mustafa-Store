@@ -1,7 +1,7 @@
 import {env} from "cloudflare:workers";
 import {json,owner,error,safe} from "@/lib/backend";
 export async function POST(req:Request){
- if(!owner(req)||!safe(req,"image/webp"))return error("غير مصرح برفع الصور.",403);
+ if(!safe(req,"image/webp")||!await owner(req))return error("غير مصرح برفع الصور.",403);
  if(Number(req.headers.get("content-length"))>3000000)return error("الصورة كبيرة جدًا.",413);
  const data=await req.arrayBuffer();
  const head=new TextDecoder().decode(data.slice(0,12));

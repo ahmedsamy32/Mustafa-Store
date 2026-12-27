@@ -14,13 +14,20 @@ export function withDatabase(handler:(req:Request)=>Promise<Response>){
   }
  };
 }
-export function owner(req:{headers: Pick<Headers,"get">}){
- const email=req.headers.get("oai-authenticated-user-email");
- return Boolean(req.headers.get("oai-authenticated-user-id") && env.STORE_OWNER_EMAIL && email && env.STORE_OWNER_EMAIL.trim().toLowerCase()===email.trim().toLowerCase());
-}
+export {owner,loginMode} from "@/lib/admin-auth";
 export function safe(req:Request,format="application/json"){
+ if(req.headers.get("content-type")?.split(";")[0]!==format||req.headers.get("sec-fetch-site")==="cross-site")return false;
  const origin=req.headers.get("Origin");
- return (!origin||origin===new URL(req.url).origin) && req.headers.get("content-type")?.split(";")[0]===format && req.headers.get("sec-fetch-site")!=="cross-site";
+ if(origin===null)return true;
+ // Next can normalize a loopback address to localhost in req.url.
+ // Use the actual request Host when present, including its port.
+ const url=new URL(req.url);
+ const host=req.headers.get("host")||url.host;
+ try{
+  const source=new URL(origin);
+  return source.origin===origin && source.host===host && (source.protocol==="https:"||
+   (source.protocol==="http:" && url.protocol==="http:" && ["localhost","127.0.0.1","[::1]"].includes(source.hostname)));
+ }catch{return false}
 }
 export function configured(){
  return Boolean(env.PAYMOB_PUBLIC_KEY && env.PAYMOB_SECRET_KEY && env.PAYMOB_HMAC_SECRET && /^[1-9]\d*$/.test(env.PAYMOB_INTEGRATION_ID||"") && /^https:\/\/[a-z0-9.-]+$/i.test(env.STORE_PUBLIC_URL||""));

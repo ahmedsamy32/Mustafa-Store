@@ -10,6 +10,7 @@ export const env = {
   PAYMOB_HMAC_SECRET: process.env.PAYMOB_HMAC_SECRET,
   PAYMOB_INTEGRATION_ID: process.env.PAYMOB_INTEGRATION_ID,
   STORE_PUBLIC_URL: process.env.STORE_PUBLIC_URL,
+  STORE_ADMIN_USER_ID: process.env.STORE_ADMIN_USER_ID,
   STORE_OWNER_EMAIL: undefined,
   BUCKET: undefined
 };

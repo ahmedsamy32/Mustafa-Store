@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect} from "react";
-import {Package,ShoppingBag,Settings2,Plus,RefreshCw,Camera,Pencil,LockKeyhole} from "lucide-react";
+import {Package,ShoppingBag,Settings2,Plus,RefreshCw,Camera,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand,Modal,Select} from "../ui";
 import {storeName,request,categories,methods,numberOf,money,payments,states,normalize,type Product,type Order,type Store} from "@/lib/catalog";
 import "./style.css";
@@ -68,19 +68,73 @@ function OrderCard({o,change}:{o:Order;change:(order:Order)=>void}){
  </form></details>
 }
 
+type LoginMode="supabase"|"gateway"|"unconfigured";
+function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
+ const [pending,setPending]=useState(false),[issue,setIssue]=useState(""),[visible,show]=useState(false);
+ async function submit(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  if(pending)return;
+  const form=new FormData(e.currentTarget);
+  setIssue("");setPending(true);
+  try{
+   await request("admin/session",{email:form.get("email"),password:form.get("password")});
+   await onLogin();
+  }catch(err){setIssue((err as Error).message)}
+  finally{setPending(false)}
+ }
+ return <main className="owner-access">
+  <div className="owner-card">
+   <a href="/" aria-label="الصفحة الرئيسية"><Brand name={storeName}/></a>
+   <div className="owner-title"><LockKeyhole size={22}/><h1>لوحة إدارة المتجر</h1></div>
+   {mode==="supabase"?<>
+    <p className="muted">سجّل الدخول بحساب المالك لإدارة المنتجات والطلبات.</p>
+    <form onSubmit={submit}>
+     <label>البريد الإلكتروني<input name="email" type="email" autoComplete="username" dir="ltr" placeholder="name@example.com" maxLength={254} required/></label>
+     <label htmlFor="owner-password">كلمة المرور</label>
+     <div className="owner-password">
+      <input id="owner-password" name="password" type={visible?"text":"password"} autoComplete="current-password" dir="ltr" required maxLength={1024}/>
+      <button type="button" className="icon" onClick={()=>show(!visible)} aria-label={visible?"إخفاء كلمة المرور":"إظهار كلمة المرور"}>{visible?<EyeOff size={19}/>:<Eye size={19}/>}</button>
+     </div>
+     {issue&&<p className="error" role="alert">{issue}</p>}
+     <button className="primary wide" disabled={pending}>{pending?"جارٍ تسجيل الدخول…":"تسجيل الدخول"}</button>
+    </form>
+   </>:mode==="gateway"?<a href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top" className="primary">الدخول بحساب المالك</a>:<p className="muted">لم يكتمل إعداد حساب المالك بعد.</p>}
+   <a className="text-button owner-back" href="/">العودة إلى المتجر</a>
+  </div>
+ </main>;
+}
+
 export default function Admin(){
+ const [mode,setMode]=useState<LoginMode|null>(null);
  const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[busy,wait]=useState(false);
  const [tab,choose]=useState(0),[active,edit]=useState<Product|null>(null),[query,search]=useState(""),[more,pages]=useState(false),[saved,notify]=useState("");
  async function reload(offset=0){
   fail("");wait(true);notify("");
   try{
-   const r=await request("admin?offset="+offset);load(r.store);
+   const r=await request("admin?offset="+offset);load(r.store);setMode(r.loginMode);
    list(offset?[...orders,...r.orders]:r.orders);pages(r.orders.length===50);
+  }catch(e){
+   const err=e as Error & {status?:number;loginMode?:LoginMode};
+   if(err.status===403){load(null);list([]);edit(null);setMode(err.loginMode??"unconfigured")}
+   else fail(err.message);
+  }finally{wait(false)}
+ }
+ async function logout(){
+  wait(true);fail("");
+  try{
+   await request("admin/session",{action:"logout"});
+   load(null);list([]);edit(null);choose(0);search("");notify("");pages(false);
   }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{reload()},[]);
  useEffect(()=>{document.title="لوحة إدارة المتجر | "+(store?.settings.name??storeName)},[store?.settings.name]);
- if(!store)return <div className="empty"><LockKeyhole className="stamp"/><h2>لوحة إدارة المتجر</h2><p>{error||"جارٍ التحقق من الحساب…"}</p>{error&&<a href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top" className="text-button">الدخول بحساب المالك</a>}<p><a href="/">فتح المتجر</a></p></div>;
+ if(!store){
+  if(mode&&!error)return <Login mode={mode} onLogin={()=>reload()}/>;
+  return <div className="empty"><LockKeyhole className="stamp"/><h2>لوحة إدارة المتجر</h2>
+   <p role="status">{error||"جارٍ التحقق من الحساب…"}</p>
+   {error&&<button className="text-button" onClick={()=>reload()}>إعادة المحاولة</button>}
+   <p><a href="/">فتح المتجر</a></p></div>;
+ }
  const {products,settings:s,revision}=store;
  async function save(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();if(!store)return;
@@ -91,7 +145,7 @@ export default function Admin(){
  }
  const filtered=products.filter(p=>normalize(p.name+" "+categories[p.category]).includes(normalize(query)));
  return <div className="admin">
- <div className="admin-head pair"><a href="/"><Brand name={s.name}/></a><a className="text-button" href="/">عرض المتجر</a></div>
+ <div className="admin-head pair"><a href="/"><Brand name={s.name}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
  <div className="pair"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>reload()} disabled={busy}><RefreshCw size={20}/></button></div>
  <div className="tabs">{["الطلبات","المنتجات","الإعدادات"].map((title,i)=><button key={i} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}

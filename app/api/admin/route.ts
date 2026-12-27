@@ -1,9 +1,9 @@
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
-import {getStore,json,owner,error,safe,invalid,db,configured} from "@/lib/backend";
+import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
 import {mobile,phone,states} from "@/lib/catalog";
 export const dynamic="force-dynamic";
-const denied=()=>error("لوحة الإدارة متاحة لصاحب المتجر فقط.",403);
+const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
 const settings=z.object({
  name:z.string().trim().min(1).max(36),whatsapp:mobileOrBlank,cash:mobileOrBlank,
@@ -20,14 +20,14 @@ const action=z.discriminatedUnion("type",[
  z.object({type:z.literal("order"),id:z.string().uuid(),status:z.nativeEnum({new:"new",confirmed:"confirmed",sent:"sent",delivered:"delivered",cancelled:"cancelled"} as const),paid:z.boolean()})
 ]);
 async function handleGET(req:Request){
- if(!owner(req))return denied();
+ if(!await owner(req))return denied();
  const offset=Number(new URL(req.url).searchParams.get("offset"))||0;
  if(!Number.isSafeInteger(offset)||offset<0)return invalid();
  const [store,orders]=await Promise.all([getStore(),db.orders(offset)]);
- return json({store,orders});
+ return json({store,orders,loginMode});
 }
 async function handlePOST(req:Request){
- if(!owner(req)||!safe(req))return denied();
+ if(!safe(req)||!await owner(req))return denied();
  const parsed=action.safeParse(await req.json().catch(()=>null));
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
