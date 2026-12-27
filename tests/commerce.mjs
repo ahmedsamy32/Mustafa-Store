@@ -4,7 +4,7 @@ import {createHmac} from "node:crypto";
 import {initial} from "./fixtures.mjs";
 
 // No live credentials or network calls in this suite.
-const mocked={STORE_OWNER_EMAIL:"owner@example.test",SUPABASE_URL:"https://shop.test",SUPABASE_SECRET_KEY:"sb_secret_test"};
+const mocked={STORE_TRUSTED_GATEWAY:"true",STORE_OWNER_EMAIL:"owner@example.test",SUPABASE_URL:"https://shop.test",SUPABASE_SECRET_KEY:"sb_secret_test"};
 globalThis.storeTest=mocked;
 registerHooks({
  resolve(specifier,context,next){

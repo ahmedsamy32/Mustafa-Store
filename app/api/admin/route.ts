@@ -1,3 +1,4 @@
+import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
@@ -28,7 +29,9 @@ async function handleGET(req:Request){
 }
 async function handlePOST(req:Request){
  if(!safe(req)||!await owner(req))return denied();
- const parsed=action.safeParse(await req.json().catch(()=>null));
+ const body=await readJson(req,16384);
+ if(body instanceof Response)return body;
+ const parsed=action.safeParse(body.data);
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
  if(a.type==="settings"){

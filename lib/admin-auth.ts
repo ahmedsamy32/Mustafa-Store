@@ -4,7 +4,8 @@ import {z} from "zod";
 type WithHeaders={headers:Pick<Headers,"get">};
 const uid=env.STORE_ADMIN_USER_ID?.trim();
 const cookieName=process.env.NODE_ENV==="production"?"__Host-mustafa-admin":"mustafa-admin-dev";
-export const loginMode=uid?"supabase":env.STORE_OWNER_EMAIL?"gateway":"unconfigured";
+const gatewayEmail=env.STORE_TRUSTED_GATEWAY==="true"?env.STORE_OWNER_EMAIL?.trim().toLowerCase():"";
+export const loginMode=uid?"supabase":gatewayEmail?"gateway":"unconfigured";
 
 function tokenFrom(req:WithHeaders){
  const item=req.headers.get("cookie")?.split(";").map(x=>x.trim()).find(x=>x.startsWith(cookieName+"="));
@@ -38,10 +39,10 @@ const session=z.object({
 
 export async function owner(req:WithHeaders){
  if(!uid){
-  // Only the original Workers identity gateway supplies STORE_OWNER_EMAIL.
+  // A gateway must strip browser-supplied identity headers before forwarding.
+  if(!gatewayEmail)return false;
   const email=req.headers.get("oai-authenticated-user-email");
-  return Boolean(req.headers.get("oai-authenticated-user-id") && env.STORE_OWNER_EMAIL && email &&
-   env.STORE_OWNER_EMAIL.trim().toLowerCase()===email.trim().toLowerCase());
+  return Boolean(req.headers.get("oai-authenticated-user-id") && email && gatewayEmail===email.trim().toLowerCase());
  }
  const token=tokenFrom(req);
  if(!token)return false;

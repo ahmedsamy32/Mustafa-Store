@@ -1,3 +1,5 @@
+import {throttle} from "@/lib/request-limits";
+import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
@@ -16,14 +18,20 @@ const input=z.object({
  items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
 });
 async function handleGET(req:Request){
+ const limited=throttle(req,"tracking");
+ if(limited)return limited;
  const id=new URL(req.url).searchParams.get("id");
  if(!id||!z.string().uuid().safeParse(id).success)return invalid();
  const order=await db.status(id);
  return order?json(order):error("الطلب غير موجود.",404);
 }
 async function handlePOST(req:Request){
- if(!safe(req)||Number(req.headers.get("content-length")||0)>35000)return invalid();
- const result=input.safeParse(await req.json().catch(()=>null));
+ if(!safe(req))return error("طلب غير مسموح.",403);
+ const limited=throttle(req,"checkout");
+ if(limited)return limited;
+ const body=await readJson(req,35000);
+ if(body instanceof Response)return body;
+ const result=input.safeParse(body.data);
  if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
  const {id,customer,method,items,total,reference,revision}=result.data;
  const store=await getStore();

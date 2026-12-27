@@ -16,13 +16,13 @@ export function withDatabase(handler:(req:Request)=>Promise<Response>){
 }
 export {owner,loginMode} from "@/lib/admin-auth";
 export function safe(req:Request,format="application/json"){
- if(req.headers.get("content-type")?.split(";")[0]!==format||req.headers.get("sec-fetch-site")==="cross-site")return false;
+ if(req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!==format||req.headers.get("sec-fetch-site")==="cross-site")return false;
  const origin=req.headers.get("Origin");
- if(origin===null)return true;
+ if(!origin)return false;
  // Next can normalize a loopback address to localhost in req.url.
  // Use the actual request Host when present, including its port.
  const url=new URL(req.url);
- const host=req.headers.get("host")||url.host;
+ const host=(req.headers.get("host")||url.host).toLowerCase();
  try{
   const source=new URL(origin);
   return source.origin===origin && source.host===host && (source.protocol==="https:"||

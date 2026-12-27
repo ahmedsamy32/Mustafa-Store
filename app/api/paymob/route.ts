@@ -1,13 +1,17 @@
+import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {env} from "cloudflare:workers";
 import {db,json,error,configured} from "@/lib/backend";
 import {verifyCallback} from "@/lib/paymob";
 async function handlePOST(req:Request){
  if(!configured())return error("Unavailable",403);
- const payload=await req.json().catch(()=>null) as any;
+ // Server notifications have no browser Origin. Authenticate them with Paymob HMAC.
+ const body=await readJson(req,131072);
+ if(body instanceof Response)return body;
+ const payload=body.data as {type?:string;obj?:Record<string,any>}|null;
  const o=payload?.obj;
  const signature=new URL(req.url).searchParams.get("hmac")||"";
- if(payload?.type!=="TRANSACTION"||!await verifyCallback(o,signature,env.PAYMOB_HMAC_SECRET!))return error("Invalid signature",403);
+ if(payload?.type!=="TRANSACTION"||!o||!await verifyCallback(o,signature,env.PAYMOB_HMAC_SECRET!))return error("Invalid signature",403);
  if(o.currency!=="EGP"||String(o.integration_id)!==env.PAYMOB_INTEGRATION_ID||!Number.isSafeInteger(o.order.id)||!Number.isSafeInteger(o.id))return error("Invalid identifiers");
  const gateway=String(o.order.id),txn=String(o.id);
  const order=await db.payment(gateway);
