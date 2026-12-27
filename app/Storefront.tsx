@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
 import {categoryPath,initial,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
+import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
 
 const slides=[
@@ -17,7 +18,7 @@ const viewPath=(v:View)=>v==="home"?"/":v==="all"?"/products":"/products?view="+
 const titleOf=(v:View)=>navigation.find(n=>n[0]===v)?.[1]||"";
 function load<T,>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)??"null")??fallback}catch{return fallback}}
 function save(key:string,value:any){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-export default function Storefront({start,view,categoryId,term=""}:{start:Store|null;view:View;categoryId?:number;term?:string}){
+export default function Storefront({start,view,categoryId,term="",productId}:{start:Store|null;view:View;categoryId?:number;term?:string;productId?:string}){
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Record<string,number>>({}),[likes,setLikes]=useState<string[]>([]);
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
@@ -30,7 +31,9 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
  const category=categoryId===undefined?undefined:names.get(categoryId);
  const heading=term?"نتائج البحث عن «"+term+"»":categoryId!==undefined?(category??(loaded?"القسم غير موجود":"جارٍ تحميل القسم…")):view==="home"?"مختارات لكِ":titleOf(view);
  const current=slides[slide];
- const items=products.filter(p=>cart[p.id]>0);
+ const single=products.find(p=>p.id===productId);
+ const [photoIndex,choosePhoto]=useState(0),[choice,chooseVariant]=useState("");
+ const items=products.flatMap(p=>p.details?.variants?.length?p.details.variants.map(v=>variantItem(p,v)):[p]).filter(p=>cart[p.id]>0);
  const lines=items.map(p=>({id:p.id,name:p.name,price:p.price,count:cart[p.id]}));
  const count=lines.reduce((a,p)=>a+p.count,0);
  const subtotal=lines.reduce((a,p)=>a+p.count*p.price,0);
@@ -57,8 +60,9 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
   return ()=>{window.removeEventListener("pageshow",restore);document.removeEventListener("click",outside);document.removeEventListener("keydown",key)}
  },[]);
  useEffect(()=>{
+  if(productId)return;
   document.title=view==="home"?s.name+" | متجر الإكسسوارات":heading+" | "+s.name;
- },[view,heading,s.name]);
+ },[view,heading,s.name,productId]);
  useEffect(()=>{
   if(panel!=="status"||!last)return;
   let cancel=false,timer:number;
@@ -75,14 +79,18 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
   read();return ()=>{cancel=true;clearTimeout(timer)}
  },[panel,last]);
  function setQty(id:string,n:number){const copy={...cart};if(n<=0)delete copy[id];else copy[id]=Math.min(n,20);updateCart(copy)}
- function add(p:Product,n=1){setQty(p.id,(cart[p.id]||0)+n);open("bag")}
+ function add(p:Product,n=1){if(p.details?.variants?.length||p.details?.soldOut)return detailOf(p);setQty(p.id,(cart[p.id]||0)+n);open("bag")}
  function toggle(id:string){const next=likes.includes(id)?likes.filter(k=>k!==id):[id,...likes];setLikes(next);save("luna-saved",next)}
  function go(next:View,q=""){
   window.location.assign(q?"/products?q="+encodeURIComponent(q):viewPath(next));
  }
- function detailOf(p:Product){select(p);amount(1);open("detail")}
- function found(p:Product,q:string){return normalize(p.name+" "+p.description+" "+(names.get(p.category)??"")).includes(normalize(q))}
+ function detailOf(p:Product){
+  const [base,id]=p.id.split("~");
+  select(products.find(x=>x.id===base)??p);amount(1);choosePhoto(0);chooseVariant(id??"");open("detail")
+ }
+ function found(p:Product,q:string){return normalize([p.name,p.description,p.details?.short,p.details?.brand,p.details?.subcategory,...p.details?.tags??[],names.get(p.category)].join(" ")).includes(normalize(q))}
  const results=products.filter(p=>(view!=="new"||p.recent)&&(view!=="sale"||p.old>p.price)&&(categoryId===undefined||p.category===categoryId)&&(!term||found(p,term)));
+ if(view==="home")results.sort((a,b)=>Number(!!b.details?.featured)-Number(!!a.details?.featured));
  if(sort!=="default")results.sort((a,b)=>sort==="asc"?a.price-b.price:b.price-a.price);
  const nav=<>{navigation.map(([v,label],index)=><div className="nav-group" key={v}>
  <a className={v===view&&categoryId===undefined?"active":""} href={viewPath(v)}>{label}</a>
@@ -103,6 +111,37 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
   {bag?<button className="icon" aria-label={"حذف "+p.name} onClick={()=>setQty(p.id,0)}><Trash2 size={19}/></button>:<>{fav(p)}<button className="mini" aria-label={"إضافة للسلة "+p.name} onClick={()=>add(p)}><Plus size={20}/></button></>}
   </div>
  }
+ const productContent=(detail:Product,inline=false)=>{
+  const d=detail.details??{},variants=d.variants??[],photos=[detail.photo,...d.gallery??[]];
+  const variant=variants.find(v=>v.id===choice);
+  const item=variant?variantItem(detail,variant):detail;
+  const sold=item.details?.soldOut,full=(cart[item.id]||0)+howMany>20;
+  const missing=variants.length>0&&!variant;
+  return <div className="detail-content">
+   <div className="shop-gallery"><img src={photos[photoIndex]??detail.photo} alt={detail.name}/>
+    {photos.length>1&&<div>{photos.map((src,i)=><button type="button" key={src} aria-pressed={photoIndex===i} aria-label={"عرض الصورة "+(i+1)} onClick={()=>choosePhoto(i)}><img src={src} alt=""/></button>)}</div>}
+   </div>
+   <div><a className="all-link" href={categoryPath(detail.category)}>{names.get(detail.category)}</a>
+    {d.subcategory&&<span className="muted"> / {d.subcategory}</span>}
+    {inline?<h1>{detail.name}</h1>:<h2>{detail.name}</h2>}
+    {d.brand&&<small>{d.brand}</small>}
+    <Price p={item}/>{d.taxIncluded&&<small>شامل الضريبة</small>}
+    {d.short&&<p>{d.short}</p>}
+    <p className="shop-description">{detail.description}</p>
+    {d.video&&<a className="all-link" href={d.video} target="_blank" rel="noopener noreferrer">مشاهدة الفيديو</a>}
+    {variants.length>0&&<label className="shop-options">{d.options?.map(o=>o.name).join(" / ")}
+     <Select value={variant?.id??""} onChange={e=>{chooseVariant(e.target.value);amount(1)}}>
+      <option value="">اختاري من الخيارات</option>
+      {variants.map(v=><option key={v.id} value={v.id} disabled={v.soldOut}>{v.values.join(" / ")} · {money(v.price??detail.price)}{v.soldOut?" · نفد":""}</option>)}
+     </Select>
+    </label>}
+    <div className="pair"><Quantity value={howMany} change={amount}/>{fav(detail)}</div>
+    <button className="primary wide" disabled={full||missing||sold} onClick={()=>add(item,howMany)}><ShoppingBag size={20}/>{sold?"نفد المخزون":"أضيفي للسلة"}</button>
+    {full&&<p>الحد الأقصى ٢٠ قطعة من المنتج.</p>}
+    {!inline&&<a className="text-button product-permalink" href={"/product/"+encodeURIComponent(slugOf(detail))}>صفحة المنتج</a>}
+   </div>
+  </div>
+ };
  const bagButton=<button className="icon bag-btn" aria-label={"سلة التسوق، "+count} onClick={()=>open("bag")}><ShoppingBag/><span className="badge">{count}</span></button>;
  const searchButton=<button className="icon" aria-label="بحث" onClick={()=>{search("");open("search")}}><Search/></button>;
  const empty=(label:string)=><div className="empty"><p>{label}</p><button className="primary" onClick={()=>go("all")}>تسوّقي الآن</button></div>;
@@ -133,7 +172,10 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
    <span>{cover?<img src={cover.photo} alt=""/>:<ShoppingBag size={36} aria-hidden="true"/>}</span><strong>{c.name}</strong>
   </a>
  })}</div></section>}
- <section className="wrap collection" id="products">
+ {single?<section className="wrap collection single-product">
+  <div className="crumbs"><a href="/">الرئيسية</a> / <a href="/products">كل المنتجات</a></div>
+  {productContent(single,true)}
+ </section>:<section className="wrap collection" id="products">
  {view!=="home"&&<div className="crumbs"><a href="/">الرئيسية</a>{categoryId!==undefined&&<> / <a href="/products">كل المنتجات</a></>}</div>}
  <div className="section-head">{view==="home"?<h2>{heading}</h2>:<h1>{heading}</h1>}
  <Select value={sort} onChange={e=>sortBy(e.target.value)} aria-label="ترتيب حسب السعر"><option value="default">ترتيب حسب</option><option value="asc">الأقل سعرًا</option><option value="desc">الأعلى سعرًا</option></Select>
@@ -142,12 +184,14 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
  <div className="product-grid">{(view==="home"?results.slice(0,8):results).map(p=><article key={p.id}>
  <div className="product-image"><button onClick={()=>detailOf(p)} aria-label={p.name}><img src={p.photo} loading="lazy" alt={p.name}/></button>
  {fav(p)}{p.old>p.price&&<span className="sale">خصم {Math.round(100-p.price*100/p.old)}٪</span>}</div>
- <div className="product-info"><button onClick={()=>detailOf(p)}><h3>{p.name}</h3><Price p={p}/></button>
+ <div className="product-info"><a href={"/product/"+encodeURIComponent(slugOf(p))} onClick={e=>{
+  if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();detailOf(p)}
+ }}><h3>{p.name}</h3><Price p={p}/>{p.details?.soldOut&&<small>نفد المخزون</small>}</a>
  <button className="mini" aria-label={"إضافة للسلة "+p.name} onClick={()=>add(p)}><ShoppingBag size={20}/></button></div>
  </article>)}</div>
  {loaded&&!results.length&&<div className="empty"><p>{categoryId!==undefined?"لا توجد منتجات في هذا القسم حاليًا.":"لا توجد منتجات مطابقة حاليًا."}</p>{(categoryId!==undefined||term||view!=="all")&&<a className="all-link" href="/products">عرض كل المنتجات</a>}</div>}
  {view==="home"&&results.length>8&&<a className="secondary more" href="/products">عرض كل المنتجات</a>}
- </section></main>
+ </section>}</main>
  <footer>
  <div className="wrap foot-links" role="navigation" aria-label="روابط سريعة">
   <h3>روابط سريعة</h3>
@@ -163,8 +207,7 @@ export default function Storefront({start,view,categoryId,term=""}:{start:Store|
  {panel==="menu"&&<div className="mobile-menu pad">{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
  {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
  {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
- {panel==="detail"&&detail&&<div className="detail-content"><img src={detail.photo} alt={detail.name}/><div><a className="all-link" href={categoryPath(detail.category)}>{names.get(detail.category)}</a><h2>{detail.name}</h2><Price p={detail}/><p>{detail.description}</p><div className="pair"><Quantity value={howMany} change={amount}/>{fav(detail)}</div>
- <button className="primary wide" disabled={(cart[detail.id]||0)+howMany>20} onClick={()=>add(detail,howMany)}><ShoppingBag size={20}/>أضيفي للسلة</button>{(cart[detail.id]||0)+howMany>20&&<p>الحد الأقصى ٢٠ قطعة من المنتج.</p>}</div></div>}
+ {panel==="detail"&&detail&&productContent(detail)}
  {panel==="bag"&&(items.length?<><div className="pad bag-rows">{items.map(p=>small(p,true))}</div>
  <div className="pad checkout-footer"><Summary subtotal={subtotal} shipping={s.shipping}/><button className="primary wide" disabled={!loaded} onClick={()=>open("checkout")}>إتمام الطلب</button><button className="text-button wide" onClick={()=>open("")}>متابعة التسوّق</button></div></>:empty("سلة التسوق فارغة حاليًا."))}
  {panel==="checkout"&&<Checkout store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember(r);updateCart({});lastId(r.id);localStorage.setItem("luna-last",r.id);open("success")}}/>}

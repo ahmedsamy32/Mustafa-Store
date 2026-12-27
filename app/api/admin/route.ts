@@ -1,3 +1,5 @@
+import {saveProduct,productAction,productProblem} from "@/lib/product-validation";
+import {variantSum} from "@/lib/products";
 import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
@@ -19,6 +21,7 @@ const product=z.object({
  photo:z.string().regex(/^\/(?:images\/(?:chic|gold)-[0-8]\.webp|api\/image\/[\da-f-]{36})$/),shown:z.boolean(),recent:z.boolean()
 }).refine(v=>!v.old||v.old>v.price);
 const action=z.discriminatedUnion("type",[
+ saveProduct,productAction,
  z.object({type:z.literal("settings"),value:settings,revision:z.number().int().positive()}),
  z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,revision:z.number().int().positive()}),
  z.object({type:z.literal("deleteCategory"),id:categoryId,revision:z.number().int().positive()}),
@@ -33,27 +36,51 @@ async function handleGET(req:Request){
  if(!Number.isSafeInteger(offset)||offset<0)return invalid();
  if(new URL(req.url).searchParams.get("ordersOnly")==="1")return json({orders:await db.orders(offset)});
  const settingsRead=db.readSettings();
- const [store,orders,current]=await Promise.all([getStore(settingsRead),db.orders(offset),settingsRead]);
+ const [store,orders,current]=await Promise.all([getStore(settingsRead,true),db.orders(offset),settingsRead]);
  return json({store:{...store,revision:current.revision},orders,inventory:current.data.inventory??{},loginMode});
 }
 async function handlePOST(req:Request){
  if(!safe(req)||!await owner(req))return denied();
- const body=await readJson(req,16384);
+ const body=await readJson(req,98304);
  if(body instanceof Response)return body;
  const parsed=action.safeParse(body.data);
+ if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="value"))return error("راجع بيانات المنتج والأسعار والرابط والصور والخيارات.");
  if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("أدخل اسم قسم واضحًا من ١ إلى ٤٨ حرفًا.");
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
+ if(a.type==="saveProduct"||a.type==="productAction"){
+  const current=await db.readSettings();
+  const conflict=()=>error("تغيّرت بيانات المتجر. حدّث الصفحة ثم أعد المحاولة.",409);
+  if(current.revision!==a.revision)return conflict();
+  const {products,categories}=await db.store(Promise.resolve(current),true);
+  const ids=new Set(products.map(p=>p.id));
+  if(a.type==="saveProduct"){
+   const p=a.value;
+   if(!categories.some(c=>c.id===p.category))return error("اختر قسمًا موجودًا.");
+   if(ids.has(p.id)===a.create)return conflict();
+   const issue=productProblem(p,products);
+   if(issue)return error(issue);
+   const quantity=variantSum(p.details.variants??[])??a.quantity;
+   if(!await db.writeCatalog(a.revision,a.create?"create":"edit",{product:p,quantity}))return conflict();
+  }else{
+   if(!a.ids.every(id=>ids.has(id))||new Set(a.ids).size!==a.ids.length)return conflict();
+   if(!await db.writeCatalog(a.revision,a.operation,{ids:a.ids}))return conflict();
+  }
+  const read=db.readSettings();
+  const [saved,store]=await Promise.all([read,getStore(read,true)]);
+  return json({store:{...store,revision:saved.revision},inventory:saved.data.inventory??{}});
+ }
  if(a.type==="settings"||a.type==="category"||a.type==="deleteCategory"||a.type==="inventory"){
   const current=await db.readSettings();
   const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. حدّث الصفحة وحاول من جديد.",409);
   if(a.revision!==current.revision)return conflict();
   if(a.type==="inventory"){
-   const {products}=await db.store(Promise.resolve(current));
+   const {products}=await db.store(Promise.resolve(current),true);
    const ids=new Set(products.map(p=>p.id));
    const inventory=new Map(Object.entries(current.data.inventory??{}));
    for(const {id,quantity} of a.changes){
     if(!ids.has(id))return error("أحد المنتجات غير موجود. حدّث البيانات وحاول مرة أخرى.",409);
+    if(variantSum(products.find(p=>p.id===id)?.details?.variants??[])!==undefined)return error("عدّل كمية المتغيرات من نموذج المنتج.");
     if(quantity===null)inventory.delete(id);
     else inventory.set(id,quantity);
    }

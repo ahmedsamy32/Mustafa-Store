@@ -1,55 +1,15 @@
 "use client";
 import {useState,useEffect} from "react";
-import {Package,ShoppingBag,Settings2,LayoutGrid,Trash2,Plus,RefreshCw,Camera,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
+import {Package,ShoppingBag,Settings2,LayoutGrid,Trash2,Plus,RefreshCw,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand,Modal,Select} from "../ui";
-import {storeName,request,categoryPath,type Category,numberOf,money,normalize,type Product,type Order,type Store} from "@/lib/catalog";
+import {storeName,request,categoryPath,type Category,numberOf,type Order,type Store} from "@/lib/catalog";
 import {Overview} from "./Overview";
 import {Orders} from "./Orders";
 import type {Inventory} from "@/lib/order-tools";
 import "./style.css";
 import "./orders.css";
 
-async function upload(file:File){
- if(!file.type.startsWith("image/")||file.size>16000000)throw new Error("اختار صورة حجمها أقل من ١٦ ميجابايت.");
- const bitmap=await createImageBitmap(file);
- const canvas=document.createElement("canvas"),scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));
- canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
- canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
- const body=await new Promise<Blob|null>(done=>canvas.toBlob(done,"image/webp",.89));
- if(!body)throw new Error("تعذّر معالجة الصورة.");
- const r=await fetch("/api/upload",{method:"POST",headers:{"Content-Type":"image/webp"},body});
- if(!r.ok)throw new Error("تعذّر رفع الصورة. جرّب صورة أصغر.");
- return (await r.json() as {photo:string}).photo;
-}
-
-function ProductEditor({p,categories,create,done,close}:{p:Product;categories:Category[];create:boolean;done:(p:Product)=>void;close:()=>void}){
- const [busy,wait]=useState(false),[issue,alert]=useState(""),[photo,setPhoto]=useState(p.photo);
- async function submit(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();
-  const data=new FormData(e.currentTarget);
-  const value={id:p.id,name:data.get("name"),category:Number(data.get("category")),price:Number(data.get("price")),old:Number(data.get("old")),description:data.get("description"),shown:data.has("shown"),recent:data.has("recent"),photo};
-  if(!photo)return alert("اختار صورة المنتج.");
-  if(value.old&&value.old<=value.price)return alert("السعر قبل الخصم لازم يكون أكبر من سعر البيع.");
-  wait(true);alert("");
-  try{done(await request("admin",{type:"product",value,create}))}catch(e){alert((e as Error).message)}finally{wait(false)}
- }
- return <Modal title={create?"إضافة منتج":"تعديل المنتج"} close={close}>
- <form className="pad" onSubmit={submit}>
- <fieldset disabled={busy}>
- <label className="file">{photo?<img src={photo} alt="صورة المنتج"/>:<Camera/>} {photo?"تغيير الصورة":"اختيار صورة"}
- <input type="file" accept="image/*" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;wait(true);alert("");try{setPhoto(await upload(file))}catch(err){alert((err as Error).message)}finally{wait(false)}}}/></label>
- <label>اسم المنتج<input name="name" required minLength={2} maxLength={80} defaultValue={p.name}/></label>
- <label>القسم<Select name="category" required defaultValue={categories.some(c=>c.id===p.category)?p.category:""}>
- <option value="" disabled>اختر قسمًا</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
- <div className="split"><label>سعر البيع بالجنيه<input name="price" type="number" min="1" max="500000" required defaultValue={p.price||""}/></label>
- <label>قبل الخصم (اختياري)<input name="old" type="number" min="0" max="999999" defaultValue={p.old||""}/></label></div>
- <label>التفاصيل<textarea rows={3} maxLength={800} name="description" defaultValue={p.description}/></label>
- <label className="checklabel"><input type="checkbox" defaultChecked={p.recent} name="recent"/>إضافة إلى «وصل حديثًا»</label>
- <label className="checklabel"><input type="checkbox" defaultChecked={p.shown} name="shown"/>عرض المنتج للبيع</label>
- {issue&&<p className="error" role="alert">{issue}</p>}
- <button className="primary wide">{busy?"جارٍ الحفظ…":"حفظ المنتج"}</button>
- </fieldset></form></Modal>
-}
+import Products from "./Products";
 
 type CategoryAction={type:"add"}|{type:"edit"|"delete";category:Category};
 type CatalogChange=Pick<Store,"revision"|"categories">;
@@ -139,7 +99,7 @@ function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
 export default function Admin(){
  const [mode,setMode]=useState<LoginMode|null>(null);
  const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[busy,wait]=useState(false);
- const [tab,choose]=useState(0),[active,edit]=useState<Product|null>(null),[query,search]=useState(""),[saved,notify]=useState("");
+ const [tab,choose]=useState(0),[saved,notify]=useState("");
  const [inventory,setInventory]=useState<Inventory>({});
  async function reload(){
   fail("");wait(true);notify("");
@@ -157,7 +117,7 @@ export default function Admin(){
    load(r.store);setMode(r.loginMode);list(Array.from(snapshot.values()));setInventory(r.inventory);
   }catch(e){
    const err=e as Error & {status?:number;loginMode?:LoginMode};
-   if(err.status===403){load(null);list([]);setInventory({});edit(null);setMode(err.loginMode??"unconfigured")}
+   if(err.status===403){load(null);list([]);setInventory({});setMode(err.loginMode??"unconfigured")}
    else fail(err.message);
   }finally{wait(false)}
  }
@@ -165,7 +125,7 @@ export default function Admin(){
   wait(true);fail("");
   try{
    await request("admin/session",{action:"logout"});
-   load(null);list([]);edit(null);choose(0);search("");notify("");setInventory({});
+   load(null);list([]);choose(0);notify("");setInventory({});
   }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{reload()},[]);
@@ -177,8 +137,7 @@ export default function Admin(){
    {error&&<button className="text-button" onClick={()=>reload()}>إعادة المحاولة</button>}
    <p><a href="/">فتح المتجر</a></p></div>;
  }
- const {products,categories,settings:s,revision}=store;
- const names=new Map(categories.map(c=>[c.id,c.name]));
+ const {settings:s,revision}=store;
  async function save(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();if(!store)return;
   const data=new FormData(e.currentTarget);
@@ -186,7 +145,6 @@ export default function Admin(){
   wait(true);fail("");notify("");
   try{const updated=await request("admin",{type:"settings",value,revision});load({...store,...updated});notify("تم حفظ إعدادات المتجر.")}catch(e){fail((e as Error).message)}finally{wait(false)}
  }
- const filtered=products.filter(p=>normalize(p.name+" "+(names.get(p.category)??"بدون قسم")).includes(normalize(query)));
  return <div className="admin">
  <div className="admin-head pair"><a href="/"><Brand name={s.name}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
  <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>reload()} disabled={busy}><RefreshCw size={20}/></button></div>
@@ -198,12 +156,9 @@ export default function Admin(){
  {tab===0&&<Orders orders={orders} store={s.name} change={order=>{
   list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id));
  }}/>}
- {tab===1&&<section>
- <div className="pair"><h3>المنتجات ({products.length})</h3><button className="primary" disabled={!categories.length||busy} onClick={()=>edit({id:crypto.randomUUID(),category:categories[0].id,name:"",photo:"",price:0,old:0,shown:true,recent:true,description:""})}><Plus size={18}/>إضافة منتج</button></div>
- {!categories.length&&<p className="muted">أضف قسمًا من تبويب الأقسام أولًا.</p>}
- <input placeholder="بحث بالاسم أو القسم" aria-label="البحث في المنتجات" value={query} onChange={e=>search(e.target.value)}/>
- {filtered.map(p=><div className="row" key={p.id}><img src={p.photo} alt=""/><div className="row-info">{p.name}<small>{(names.get(p.category)??"بدون قسم")} · {p.shown?"معروض":"مخفي"}</small><b>{money(p.price)}</b></div><button className="icon" aria-label={"تعديل "+p.name} onClick={()=>edit(p)}><Pencil size={20}/></button></div>)}
- {!filtered.length&&<p>لا توجد نتائج.</p>}</section>}
+ {tab===1&&<Products store={store} inventory={inventory} busy={busy} updated={(result,message)=>{
+  load(result.store);setInventory(result.inventory);fail("");notify(message);
+ }}/>}
  {tab===2&&<Categories store={store} disabled={busy} done={(result,message)=>{load({...store,...result});fail("");notify(message)}}/>}
  {tab===3&&<form className="settings" onSubmit={save} key={revision}>
  <h3>بيانات المتجر</h3>
@@ -216,6 +171,6 @@ export default function Admin(){
  {!store.cardReady&&<p className="muted">الدفع بالبطاقة متوقف لحين ربط حساب التاجر وإعداد رابط عام لاستقبال إشعارات الدفع. مفاتيح الدفع تُحفظ على الخادم فقط.</p>}
  <button className="primary" disabled={busy}>{busy?"جارٍ الحفظ…":"حفظ الإعدادات"}</button>
  </form>}
- {active&&<ProductEditor p={active} categories={categories} create={!products.some(p=>p.id===active.id)} close={()=>edit(null)} done={p=>{load({...store,products:products.some(x=>x.id===p.id)?products.map(x=>x.id===p.id?p:x):[p,...products]});edit(null);search("");notify("تم حفظ المنتج.")}}/>}
+
  </div>
 }

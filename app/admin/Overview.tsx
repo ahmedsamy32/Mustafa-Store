@@ -4,6 +4,7 @@ import {BadgeCheck,Boxes,ChevronLeft,ClipboardList,Clock3,Wallet} from "lucide-r
 import {request,type Store} from "@/lib/catalog";
 import {dateOf,lowStockLimit,metrics,type Inventory} from "@/lib/order-tools";
 import type {Order} from "@/lib/catalog";
+import {variantSum} from "@/lib/products";
 import {Modal} from "../ui";
 
 type StockProps={
@@ -31,14 +32,15 @@ function StockEditor({store,inventory,onSave,close}:StockProps&{close:()=>void})
  }
  return <Modal title="جرد المخزون" close={()=>{if(!pending)close()}}>
   <form className="stock-form" onSubmit={submit}>
-   <p className="muted">سجّل الكمية المتاحة يدويًا. لا تتغيّر تلقائيًا مع الطلبات. تُحسب الكميات من صفر إلى {lowStockLimit} كمخزون منخفض. اترك الحقل فارغًا لو الكمية غير معروفة.</p>
+   <p className="muted">سجّل الكمية المتاحة يدويًا. لا تتغيّر تلقائيًا مع الطلبات. حد التنبيه الافتراضي {lowStockLimit} قطع ويمكن تعديله لكل منتج. اترك الحقل فارغًا لو الكمية غير معروفة.</p>
    <fieldset disabled={pending}>
     {store.products.map(p=>{
+     const variants=variantSum(p.details?.variants??[])!==undefined;
      const raw=values.get(p.id);
      return <label key={p.id} className="stock-line">
       <img src={p.photo} alt=""/>
-      <span><bdi>{p.name}</bdi>{!p.shown&&<small>مخفي</small>}{raw&&Number(raw)<=lowStockLimit&&<small className="stock-warning">مخزون منخفض</small>}</span>
-      <input type="number" inputMode="numeric" dir="ltr" min="0" step="1" max="9999999" placeholder="—" value={raw}
+      <span><bdi>{p.name}</bdi>{variants&&<small>الكمية من المتغيرات</small>}{!p.shown&&<small>مخفي</small>}{raw&&Number(raw)<=(p.details?.threshold??lowStockLimit)&&<small className="stock-warning">مخزون منخفض</small>}</span>
+      <input disabled={variants} title={variants?"عدّل كميات المتغيرات من نموذج المنتج":undefined} type="number" inputMode="numeric" dir="ltr" min="0" step="1" max="9999999" placeholder="—" value={raw}
        aria-label={"كمية "+p.name} onChange={event=>setValues(new Map(values).set(p.id,event.target.value))}/>
      </label>
     })}
@@ -60,7 +62,7 @@ export function Overview({orders,store,inventory,onSave,busy}:StockProps&{orders
  },[]);
  const {fresh,sales,waiting}=useMemo(()=>metrics(orders,today),[orders,today]);
  const tracked=store.products.filter(p=>typeof inventory[p.id]==="number");
- const low=tracked.filter(p=>inventory[p.id]<=lowStockLimit).length;
+ const low=tracked.filter(p=>inventory[p.id]<=(p.details?.threshold??lowStockLimit)).length;
  return <section className="order-stats" aria-label="إحصائيات المتجر">
   <div className="metric"><span className="metric-symbol"><ClipboardList/></span>
    <div><h3>الطلبات الجديدة اليوم</h3><strong>{fresh}</strong><small>بتوقيت القاهرة</small></div>

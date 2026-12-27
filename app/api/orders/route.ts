@@ -4,6 +4,7 @@ import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
 import {mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
+import {variantItem} from "@/lib/products";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
 const input=z.object({
@@ -15,7 +16,7 @@ const input=z.object({
  }),
  method:z.enum(["cod","instapay","cash","card"]),reference:z.string().trim().transform(digits).pipe(z.string().max(75)),
  total:z.number().int().positive().max(1000000),
- items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
+ items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}(?:~[a-f0-9-]{36})?$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
 });
 async function handleGET(req:Request){
  const limited=throttle(req,"tracking");
@@ -34,15 +35,27 @@ async function handlePOST(req:Request){
  const result=input.safeParse(body.data);
  if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
  const {id,customer,method,items,total,reference,revision}=result.data;
- const store=await getStore();
+ const snapshot=db.readSettings();
+ const [store,current]=await Promise.all([getStore(snapshot,true),snapshot]);
  const {settings}=store;
  const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
  if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
  const lines:Line[]=[];
+ const totals=new Map<string,number>();
  for(const l of items){
-  const p=store.products.find(x=>x.id===l.id&&x.shown);
-  if(!p||p.price!==l.price)return changed();
-  lines.push({id:p.id,count:l.count,price:p.price,name:p.name});
+  const [base,option]=l.id.split("~");
+  const p=store.products.find(x=>x.id===base&&x.shown);
+  if(!p)return changed();
+  const variants=p.details?.variants??[];
+  const v=variants.find(v=>v.id===option);
+  if((variants.length||option)&&!v)return changed();
+  const item=v?variantItem(p,v):p;
+  if(item.price!==l.price)return changed();
+  const count=(totals.get(base)??0)+l.count;
+  totals.set(base,count);
+  const limit=current.data.inventory?.[base];
+  if(!p.details?.backorder&&((limit!=null&&count>limit)||(v?.quantity!=null&&l.count>v.quantity)))return changed();
+  lines.push({id:item.id,count:l.count,price:item.price,name:item.name});
  }
  if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+settings.shipping)return changed();
  const manual=method==="instapay"||method==="cash";

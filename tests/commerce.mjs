@@ -38,6 +38,23 @@ globalThis.fetch=async(input,init)=>{
  assert.equal(url.origin,"https://shop.test");
  assert.equal(init.headers.apikey,"sb_secret_test");
  assert.equal(init.redirect,"manual");
+ if(url.pathname==="/rest/v1/rpc/mustafa_write_catalog"){
+  const {expected,operation,payload}=JSON.parse(init.body);
+  const cfg=tables.luna_settings[0],inventory=cfg.data.inventory??={};
+  if(expected!==cfg.revision)return Response.json([]);
+  if(operation==="create"||operation==="edit"){
+   const p=payload.product;
+   if(operation==="create")tables.luna_products.push(p);
+   else Object.assign(tables.luna_products.find(item=>item.id===p.id),p);
+   if(payload.quantity==null)delete inventory[p.id];else inventory[p.id]=payload.quantity;
+  }else for(const id of payload.ids){
+   const p=tables.luna_products.find(item=>item.id===id);
+   p.shown=operation==="show";p.details={...p.details,draft:false,archived:operation==="archive"};
+   if(operation==="archive")delete inventory[id];
+  }
+  cfg.data.checkoutRevision??=expected;
+  return Response.json([{saved_revision:++cfg.revision}]);
+ }
  const q=url.searchParams, table=tables[url.pathname.split("/").pop()];
  assert.ok(table);
  const payload=init.body&&JSON.parse(init.body);
@@ -212,6 +229,53 @@ assert.deepEqual(tables.luna_settings[0].data.inventory,{"chic-0":0});
 assert.equal((await admin.GET(make(undefined,false,"?ordersOnly=1"))).status,403);
 assert.deepEqual(Object.keys(await (await admin.GET(make(undefined,true,"?ordersOnly=1"))).json()),["orders"]);
 console.log("PASS | inventory counts, preservation, access control, stale updates and admin pagination");
+// Owner-only catalog writes, public fields, variant prices and quantities.
+const {combinations,stockOf,variantSum}=await import("../lib/products.ts");
+const {productProblem}=await import("../lib/product-validation.ts");
+const options=[{name:"اللون",values:["وردي","ذهبي"]},{name:"المقاس",values:["S","M"]}];
+const variants=combinations(options).map((values,i)=>({id:crypto.randomUUID(),values,price:200+i,quantity:i,sku:"X-"+i}));
+assert.equal(variants.length,4);
+assert.equal(variantSum(variants),6);
+assert.equal(combinations([{name:"x",values:Array(101).fill("large")}]),null);
+const detail={sku:"SKU-2",cost:60,threshold:2,barcode:"0004321",slug:"blush",gallery:["/images/chic-1.webp"],variants,options};
+const draft={...variant,id:"product-test",details:detail,shown:true,old:0};
+assert.ok(productProblem({...draft,id:"duplicate"},[draft]));
+assert.equal(stockOf(draft,3),"available");
+assert.equal(stockOf(draft,2),"low");
+assert.equal(stockOf(draft,0),"empty");
+const write={type:"saveProduct",create:true,value:draft,quantity:null};
+assert.equal((await admin.POST(make({...write,revision:1}))).status,403);
+assert.equal((await modify({...write,value:{...draft,details:{video:"bad"}}})).status,400);
+assert.equal((await modify(write,1)).status,409);
+assert.equal((await modify(write)).status,200);
+const manager=await (await admin.GET(make(undefined,true))).json();
+assert.equal(manager.inventory[draft.id],6);
+assert.equal(manager.store.products.find(p=>p.id===draft.id).details.cost,60);
+const publicItem=(await currentShop()).products.find(p=>p.id===draft.id);
+for(const k of ["cost","barcode","sku","threshold"])assert.equal(publicItem.details[k],undefined);
+assert.equal(publicItem.details.variants[0].soldOut,true);
+assert.equal(publicItem.details.variants[1].quantity,undefined);
+process.env.VERCEL="1";
+const buy=async(i,price,count=1)=>{
+ const now=await currentShop();
+ const item={id:draft.id+(i===null?"":"~"+variants[i].id),count,price};
+ const req=make({...body,id:crypto.randomUUID(),items:[item],total:price*count+now.settings.shipping,revision:now.revision});
+ req.headers.set("x-vercel-forwarded-for","192.0.2.10");
+ return orders.POST(req);
+};
+assert.equal((await buy(null,draft.price)).status,409);
+assert.equal((await buy(0,200)).status,409);
+assert.equal((await buy(1,201,2)).status,409);
+assert.equal((await buy(1,1)).status,409);
+assert.equal((await buy(1,201)).status,200);
+delete process.env.VERCEL;
+const act=operation=>modify({type:"productAction",operation,ids:[draft.id]});
+assert.equal((await act("hide")).status,200);
+assert.equal((await currentShop()).products.some(p=>p.id===draft.id),false);
+assert.equal((await act("show")).status,200);
+assert.equal((await act("archive")).status,200);
+assert.equal((await db.store()).products.some(p=>p.id===draft.id),false);
+console.log("PASS | product metadata, inventory, variant checkout, price validation, visibility, archive and privacy");
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);
 assert.equal((await shop.GET(make())).status,503);

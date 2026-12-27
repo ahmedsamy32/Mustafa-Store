@@ -1,10 +1,11 @@
 import {z} from "zod";
+import {sellable,type Details} from "./products.ts";
 import type {Category,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
-type Table="luna_settings"|"luna_products"|"luna_orders";
+type Table="rpc/mustafa_write_catalog"|"luna_settings"|"luna_products"|"luna_orders";
 type Query=Record<string,string>;
-const productFields="id,name,category,price,old,photo,description,recent,shown";
+const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,method,status,payment,total";
 const orderFields=statusFields+",created,customer,items,shipping,reference";
 const settingsSchema=z.object({
@@ -29,6 +30,7 @@ function unpack(record:unknown){
  return {data,revision,nextCategoryId,publicData:{settings:settingsSchema.parse(data),categories,revision}};
 }
 const productRow=z.object({
+ details:z.custom<Details>(v=>!!v&&typeof v==="object"&&!Array.isArray(v)).optional(),
  id:z.string(),name:z.string(),category:categoryId,price:z.number().int().positive(),
  old:z.number().int().nonnegative(),photo:z.string(),description:z.string(),recent:z.boolean(),shown:z.boolean()
 });
@@ -83,16 +85,16 @@ export function database(config:Config){
   // Continue until empty even if the project sets a lower response row cap.
   for(;;){
    const batch=await rows<Product>("luna_products",{select:productFields,order:"position.desc,id.desc",limit:"500",offset:String(all.length)});
-   if(!batch.length)return all;
+   if(!batch.length)return all.filter(p=>!p.details?.archived);
    all.push(...batch.map(p=>productRow.parse(p)));
   }
  }
  async function readSettings(){
   return unpack(one(await rows("luna_settings",{id:"eq.1",select:"revision,data"})));
  }
- async function store(currentSettings=readSettings()){
+ async function store(currentSettings=readSettings(),admin=false){
   const [current,items]=await Promise.all([currentSettings,products()]);
-  return {...current.publicData,revision:current.data.checkoutRevision??current.revision,products:items};
+  return {...current.publicData,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
  }
  async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;
@@ -106,8 +108,7 @@ export function database(config:Config){
  }
  async function categoryInUse(id:number){
   // Include hidden products as well.
-  const matches=await rows("luna_products",{select:"id",category:"eq."+id,limit:"1"});
-  return matches.length>0;
+  return (await products()).some(p=>p.category===id);
  }
  async function product(value:Product,create:boolean){
   const query:Query={select:productFields};
@@ -143,7 +144,13 @@ export function database(config:Config){
   else query.payment=payment==="paid"?"in.(pending,failed)":"eq.pending";
   return one(await rows("luna_orders",query,"PATCH",payment==="paid"?{payment,gateway_txn:transaction}:{payment}));
  }
- return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,
+ async function writeCatalog(expected:number,operation:"create"|"edit"|"show"|"hide"|"archive",payload:object){
+  const saved=one(await rows<{saved_revision:number}>("rpc/mustafa_write_catalog",{},"POST",{expected,operation,payload}));
+  if(!saved)return false;
+  if(saved.saved_revision!==expected+1)throw new DatabaseError(502,"UNCONFIRMED_PRODUCT");
+  return true;
+ }
+ return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
   orders:(offset:number)=>rows<Order>("luna_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
   status:async(id:string)=>one(await rows<Status>("luna_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("luna_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
