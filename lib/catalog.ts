@@ -1,15 +1,16 @@
-export const categories = ["حُلي", "شنط", "ساعات", "نظارات", "إكسسوارات الشعر", "إكسسوارات الموبايل"];
+export type Category = {id:number;name:string};
+export const categoryPath=(id:number)=>"/category/"+id;
 export const methods = { cod:"الدفع عند الاستلام",instapay:"إنستا باي",cash:"فودافون كاش",card:"بطاقة بنكية عبر Paymob" };
 export type Method = keyof typeof methods;
 export const states = { new:"جديد",confirmed:"مؤكد",sent:"خرج للشحن",delivered:"تم التسليم",cancelled:"ملغي" };
 export const payments = {pending:"بانتظار الدفع", review:"بانتظار مراجعة التحويل",paid:"مدفوع",failed:"لم يكتمل الدفع",reversed:"استرداد أو إلغاء بنكي"};
 export type Product = {id:string; name:string; description:string; price:number; old:number; category:number; photo:string; recent:boolean; shown:boolean}
 export type Settings = {name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
-export type Store = {settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
+export type Store = {categories:Category[]; settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
 export type Line = {id:string; name:string; price:number; count:number}
 export type Order = {id:string; created:number; items:Line[]; customer:{name:string;phone:string; city:string;address:string;note:string; email:string}; total:number;shipping:number;method:Method;reference:string;status:keyof typeof states;payment:keyof typeof payments};
 export const storeName="Mustafa-Store";
-export const initial:Store={settings:{name:storeName,shipping:60,whatsapp:"",instapay:"",cash:"",cards:false},products:[],revision:0,cardReady:false,owner:false};
+export const initial:Store={categories:[],settings:{name:storeName,shipping:60,whatsapp:"",instapay:"",cash:"",cards:false},products:[],revision:0,cardReady:false,owner:false};
 export const money=(a:number)=>a.toLocaleString("en-US")+" ج.م";
 export const digits=(s:string)=>s.replace(/[٠-٩۰-۹]/g,x=>String(x.charCodeAt(0)&15));
 export const numberOf=(id:string)=>id.slice(0,8).toUpperCase();

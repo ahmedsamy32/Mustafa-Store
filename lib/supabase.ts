@@ -1,5 +1,5 @@
 import {z} from "zod";
-import type {Order,Product,Settings} from "./catalog";
+import type {Category,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
 type Table="luna_settings"|"luna_products"|"luna_orders";
@@ -11,9 +11,24 @@ const settingsSchema=z.object({
  name:z.string(),shipping:z.number().int().nonnegative(),cash:z.string(),whatsapp:z.string(),
  instapay:z.string(),cards:z.boolean()
 });
-const settingsRow=z.object({revision:z.number().int().positive(),data:settingsSchema});
+// Only used for stores created before categories were persisted.
+const originalCategories=["حُلي","شنط","ساعات","نظارات","إكسسوارات الشعر","إكسسوارات الموبايل"].map((name,id)=>({id,name}));
+const categoryId=z.number().int().nonnegative().max(2147483647);
+const categoryList=z.array(z.object({id:categoryId,name:z.string().trim().min(1).max(48)}))
+ .refine(items=>new Set(items.map(c=>c.id)).size===items.length);
+const settingsRow=z.object({
+ revision:z.number().int().positive(),
+ data:settingsSchema.extend({categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
+});
+function unpack(record:unknown){
+ const {data,revision}=settingsRow.parse(record);
+ const categories=data.categories??originalCategories;
+ const nextCategoryId=categories.reduce((next,c)=>Math.max(next,c.id+1),data.nextCategoryId??originalCategories.length);
+ // Preserve other JSON fields on writes, but only expose the public projection.
+ return {data,revision,nextCategoryId,publicData:{settings:settingsSchema.parse(data),categories,revision}};
+}
 const productRow=z.object({
- id:z.string(),name:z.string(),category:z.number().int().min(0).max(5),price:z.number().int().positive(),
+ id:z.string(),name:z.string(),category:categoryId,price:z.number().int().positive(),
  old:z.number().int().nonnegative(),photo:z.string(),description:z.string(),recent:z.boolean(),shown:z.boolean()
 });
 type Status=Pick<Order,"id"|"method"|"status"|"payment"|"total">;
@@ -50,7 +65,9 @@ export function database(config:Config){
    headers.Prefer="return=representation";
   }
   const response=await fetch(url.href,{method,headers,body:JSON.stringify(body),
-   redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});
+   redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
+  // Workers supports manual redirects. Never forward credentials to a redirect target.
+  if(response.status>=300&&response.status<400)throw new DatabaseError(response.status,"UNEXPECTED_REDIRECT");
   const data=await response.json().catch(()=>null);
   if(!response.ok){
    const code=z.object({code:z.string()}).safeParse(data);
@@ -69,19 +86,23 @@ export function database(config:Config){
    all.push(...batch.map(p=>productRow.parse(p)));
   }
  }
- async function store(){
-  const [setting,items]=await Promise.all([
-   rows("luna_settings",{id:"eq.1",select:"revision,data"}),products()
-  ]);
-  const row=settingsRow.parse(one(setting));
-  return {settings:row.data,revision:row.revision,products:items};
+ async function readSettings(){
+  return unpack(one(await rows("luna_settings",{id:"eq.1",select:"revision,data"})));
  }
- async function settings(value:Settings,revision:number){
+ async function store(){
+  const [current,items]=await Promise.all([readSettings(),products()]);
+  return {...current.publicData,products:items};
+ }
+ async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}){
+  const {revision,data}=current;
   const row=one(await rows("luna_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
-   "PATCH",{data:value,revision:revision+1}));
-  if(!row)return null;
-  const saved=settingsRow.parse(row);
-  return {settings:saved.data,revision:saved.revision};
+   "PATCH",{data:{...data,...changes},revision:revision+1}));
+  return row?unpack(row).publicData:null;
+ }
+ async function categoryInUse(id:number){
+  // Include hidden products as well.
+  const matches=await rows("luna_products",{select:"id",category:"eq."+id,limit:"1"});
+  return matches.length>0;
  }
  async function product(value:Product,create:boolean){
   const query:Query={select:productFields};
@@ -117,7 +138,7 @@ export function database(config:Config){
   else query.payment=payment==="paid"?"in.(pending,failed)":"eq.pending";
   return one(await rows("luna_orders",query,"PATCH",payment==="paid"?{payment,gateway_txn:transaction}:{payment}));
  }
- return {store,settings,product,insert,update,setPayment,
+ return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,
   orders:(offset:number)=>rows<Order>("luna_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
   status:async(id:string)=>one(await rows<Status>("luna_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("luna_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),

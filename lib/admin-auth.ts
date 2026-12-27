@@ -27,7 +27,7 @@ async function auth(path:string,method:"GET"|"POST",token?:string,credentials?:{
  if(credentials)headers["Content-Type"]="application/json";
  return fetch(new URL("/auth/v1/"+path,base),{
   method,headers,body:credentials?JSON.stringify(credentials):undefined,
-  cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000)
+  cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(12000)
  });
 }
 

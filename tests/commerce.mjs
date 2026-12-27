@@ -29,6 +29,7 @@ let failure="";
 globalThis.fetch=async(input,init)=>{
  const url=new URL(input);
  if(url.hostname==="accept.paymob.com"){
+  assert.equal(init.redirect,"manual");
   const payload=JSON.parse(init.body);
   assert.equal(payload.amount,70000);
   assert.equal(payload.currency,"EGP");
@@ -36,7 +37,7 @@ globalThis.fetch=async(input,init)=>{
  }
  assert.equal(url.origin,"https://shop.test");
  assert.equal(init.headers.apikey,"sb_secret_test");
- assert.equal(init.redirect,"error");
+ assert.equal(init.redirect,"manual");
  const q=url.searchParams, table=tables[url.pathname.split("/").pop()];
  assert.ok(table);
  const payload=init.body&&JSON.parse(init.body);
@@ -48,6 +49,7 @@ globalThis.fetch=async(input,init)=>{
  }
  if(init.method!=="GET"){
   assert.equal(init.headers.Prefer,"return=representation");
+  if(failure==="redirect")return Response.redirect("https://redirect.example.test",307);
   if(failure==="offline")throw Error("offline");
   if(failure==="denied")return Response.json({code:"42501"},{status:403});
   if(failure==="empty")return Response.json([]);
@@ -145,11 +147,51 @@ assert.equal(byId(card.id).payment,"reversed");
 assert.equal((await upload.POST(make({}))).status,403);
 assert.equal((await orders.POST(make({...cash,customer:{...another.customer,name:"مختلف"}}))).status,409);
 const testOrder={...another,revision:4,total:720,id:crypto.randomUUID()};
-for(failure of ["offline","empty","denied"]){
+for(failure of ["offline","empty","denied","redirect"]){
  assert.equal((await orders.POST(make(testOrder))).status,503);
  assert.equal(byId(testOrder.id),undefined);
 }
 failure="";
+// Category writes use the same revision as store preferences; never renumber products.
+const modify=(action,revision=tables.luna_settings[0].revision)=>admin.POST(make({...action,revision},true));
+const currentShop=async()=>await (await shop.GET(make())).json();
+const create={type:"category",name:"هدايا"};
+assert.equal((await currentShop()).categories.length,6);
+assert.equal((await admin.POST(make({...create,revision:4}))).status,403);
+assert.equal((await modify({...create,name:"   "})).status,400);
+assert.equal((await modify({...create,name:" حلي "})).status,409);
+assert.equal((await modify({type:"deleteCategory",id:0})).status,409);
+assert.equal((await modify({type:"deleteCategory",id:999})).status,404);
+tables.luna_settings[0].data.privateNote="server only";
+const added=await (await modify(create)).json();
+assert.deepEqual(added.categories.at(-1),{id:6,name:"هدايا"});
+assert.equal(added.settings.privateNote,undefined);
+assert.equal((await modify({...create,name:"آخر"},4)).status,409);
+assert.equal((await modify({type:"settings",value:{...updated,shipping:75,categories:[]}})).status,200);
+assert.equal((await currentShop()).categories[6].name,"هدايا");
+const move={type:"product",value:{...variant,category:6},create:false};
+assert.equal((await modify(move)).status,200);
+assert.equal((await modify({type:"deleteCategory",id:6})).status,409,"hidden product must block deletion");
+assert.equal((await modify({...move,value:{...move.value,shown:true}})).status,200);
+assert.equal((await modify({...create,id:6,name:"علب   هدايا"})).status,200);
+const after=await currentShop();
+assert.deepEqual(after.categories.at(-1),{id:6,name:"علب هدايا"});
+assert.equal(after.products.find(p=>p.id===variant.id).category,6);
+assert.equal(after.settings.shipping,75);
+assert.equal((await modify({...move,value:variant})).status,200);
+assert.equal((await modify({type:"deleteCategory",id:6})).status,200);
+assert.equal((await modify(move)).status,409);
+assert.equal((await modify(create)).status,200);
+assert.deepEqual((await currentShop()).categories.at(-1),{id:7,name:"هدايا"});
+assert.equal(tables.luna_settings[0].data.privateNote,"server only");
+assert.equal(tables.luna_products.length,19);
+failure="denied";
+assert.equal((await modify({type:"deleteCategory",id:7})).status,503);
+failure="";
+assert.equal((await currentShop()).categories.at(-1).id,7);
+const race=await Promise.all(["حقائب سفر","مجوهرات"].map(name=>modify({...create,name})));
+assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+console.log("PASS | category persistence, permissions, conflicts, safe removal, renaming, duplicates and product assignments");
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);
 assert.equal((await shop.GET(make())).status,503);

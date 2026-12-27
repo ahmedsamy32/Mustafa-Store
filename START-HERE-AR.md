@@ -23,11 +23,17 @@ npm.cmd run dev
 
 يفترض الكود الأعمدة التالية في المخطط public وفقًا لبنية المشروع المحلية.
 
-- `luna_products` يحتوي على `id, name, category, price, old, photo, description, recent, shown, position`. المعرّف نصي وفريد. القسم رقم من 0 إلى 5 يرتبط بأسماء الأقسام العربية في `lib/catalog.ts`. حقلا الظهور والجديد من نوع boolean.
-- `luna_settings` يحتوي على صف `id=1` مع `revision` رقم صحيح موجب و`data` كائن JSON يضم `name, shipping, cash, instapay, whatsapp, cards`.
+- `luna_products` يحتوي على `id, name, category, price, old, photo, description, recent, shown, position`. المعرّف نصي وفريد. القسم رقم صحيح يشير إلى معرّف ثابت في قائمة الأقسام. يجب أن يقبل العمود أرقامًا أكبر من 5 لإضافة أقسام جديدة. حقلا الظهور والجديد من نوع boolean.
+- `luna_settings` يحتوي على صف `id=1` مع `revision` رقم صحيح موجب و`data` كائن JSON يضم `name, shipping, cash, instapay, whatsapp, cards` بالإضافة إلى `categories` و`nextCategoryId` بعد حفظ الأقسام.
 - `luna_orders` يحتوي على `id, created, customer, items, shipping, total, method, reference, payment, status, gateway_order, gateway_txn`. معرّف الطلب UUID فريد، ووقت الإنشاء بالمللي ثانية، والعميل والبنود JSON. معرّفات بوابة الدفع نصية وفريدة عند وجودها. تعتمد حماية إعادة المحاولة على تفرد معرّف الطلب.
 
 عند فشل الاتصال لا يُعرض كتالوج تجريبي ولا يُؤكّد طلب دون رد حفظ صالح. إذا انقطع الاتصال أثناء الإرسال أعد المحاولة من نفس نافذة إتمام الطلب للاحتفاظ بمعرّفه. لا تستورد بيانات الاختبار إلى المتجر.
+
+## إدارة الأقسام
+
+تحتفظ قائمة `luna_settings.data.categories` بالأسماء والمعرّفات. يحتفظ كل منتج برقم قسمه في `luna_products.category`. للمشروع السابق غير المهيأ تظهر الأقسام الستة الأصلية بنفس أرقامها حتى أول حفظ للأقسام. يمكنك تهيئتها مرة واحدة باستخدام `node --experimental-strip-types scripts/init-categories.mjs --apply`. شغّل الأمر بدون `--apply` للمعاينة فقط. لن يستبدل قائمة موجودة حتى لو كانت فارغة.
+
+افتح `/admin` ثم «الأقسام» للإضافة أو تغيير الاسم أو حذف قسم فارغ. انقل المنتجات الظاهرة والمخفية من «المنتجات» قبل الحذف. لا يتغيّر رابط `/category/رقم` عند تعديل الاسم، ولا يُعاد استخدام رقم قسم محذوف. يظهر أول منتج معروض كغلاف للقسم. رابط `/products` يعرض كل المنتجات.
 
 ## إدارة المتجر والدفع
 

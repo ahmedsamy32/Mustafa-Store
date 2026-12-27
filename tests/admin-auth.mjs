@@ -34,7 +34,7 @@ globalThis.fetch=async(input,init)=>{
  const url=new URL(input);
  assert.equal(url.origin,"https://auth.example.test");
  assert.equal(init.headers.apikey,"example-test-key");
- assert.equal(init.redirect,"error");
+ assert.equal(init.redirect,"manual");
  assert.equal(init.cache,"no-store");
  const current=init.headers.Authorization==="Bearer "+access;
  if(url.pathname==="/auth/v1/token"){

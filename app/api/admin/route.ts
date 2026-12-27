@@ -2,7 +2,7 @@ import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
-import {mobile,phone,states} from "@/lib/catalog";
+import {mobile,phone,states,normalize} from "@/lib/catalog";
 export const dynamic="force-dynamic";
 const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
@@ -10,13 +10,18 @@ const settings=z.object({
  name:z.string().trim().min(1).max(36),whatsapp:mobileOrBlank,cash:mobileOrBlank,
  instapay:z.string().trim().max(85).refine(v=>v===""||/^[a-z0-9._-]+@instapay$/i.test(v)||mobile.test(v)),shipping:z.number().int().min(0).max(5000),cards:z.boolean()
 });
+const categoryId=z.number().int().nonnegative().max(2147483647);
+const categoryName=z.string().trim().min(1).max(48).transform(v=>v.normalize("NFC").replace(/\s+/g," "))
+ .refine(v=>/[\p{L}\p{N}]/u.test(v)&&!/[\p{Cc}\p{Cf}]/u.test(v));
 const product=z.object({
  id:z.string().regex(/^[\w-]{2,50}$/), name:z.string().trim().min(2).max(80),description:z.string().trim().max(800),
- category:z.number().int().min(0).max(5),price:z.number().int().min(1).max(500000), old:z.number().int().min(0).max(999999),
+ category:categoryId,price:z.number().int().min(1).max(500000), old:z.number().int().min(0).max(999999),
  photo:z.string().regex(/^\/(?:images\/(?:chic|gold)-[0-8]\.webp|api\/image\/[\da-f-]{36})$/),shown:z.boolean(),recent:z.boolean()
 }).refine(v=>!v.old||v.old>v.price);
 const action=z.discriminatedUnion("type",[
  z.object({type:z.literal("settings"),value:settings,revision:z.number().int().positive()}),
+ z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,revision:z.number().int().positive()}),
+ z.object({type:z.literal("deleteCategory"),id:categoryId,revision:z.number().int().positive()}),
  z.object({type:z.literal("product"),value:product,create:z.boolean()}),
  z.object({type:z.literal("order"),id:z.string().uuid(),status:z.nativeEnum({new:"new",confirmed:"confirmed",sent:"sent",delivered:"delivered",cancelled:"cancelled"} as const),paid:z.boolean()})
 ]);
@@ -32,15 +37,37 @@ async function handlePOST(req:Request){
  const body=await readJson(req,16384);
  if(body instanceof Response)return body;
  const parsed=action.safeParse(body.data);
+ if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("أدخل اسم قسم واضحًا من ١ إلى ٤٨ حرفًا.");
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
- if(a.type==="settings"){
-  if(a.value.cards&&!configured())return error("يجب إعداد مفاتيح Paymob وعنوان المتجر العام أولًا.");
-  const row=await db.settings(a.value,a.revision);
-  if(!row)return error("تم تعديل الإعدادات من نافذة أخرى. أعيدي تحميل الصفحة.",409);
-  return json(row);
+ if(a.type==="settings"||a.type==="category"||a.type==="deleteCategory"){
+  const current=await db.readSettings();
+  const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. حدّث الصفحة وحاول من جديد.",409);
+  if(a.revision!==current.revision)return conflict();
+  if(a.type==="settings"){
+   if(a.value.cards&&!configured())return error("يجب إعداد مفاتيح Paymob وعنوان المتجر العام أولًا.");
+   const saved=await db.saveSettings(current,a.value);
+   return saved?json(saved):conflict();
+  }
+  let {categories}=current.publicData;
+  let {nextCategoryId}=current;
+  if(a.id!==undefined&&!categories.some(c=>c.id===a.id))return error("القسم غير موجود.",404);
+  if(a.type==="deleteCategory"){
+   if(await db.categoryInUse(a.id))return error("انقل كل منتجات القسم، بما فيها المخفية، إلى قسم آخر قبل الحذف.",409);
+   categories=categories.filter(c=>c.id!==a.id);
+  }else{
+   if(categories.some(c=>c.id!==a.id&&normalize(c.name)===normalize(a.name)))return error("اسم القسم مستخدم بالفعل.",409);
+   if(a.id===undefined){
+    if(nextCategoryId>=2147483647)return error("تعذّرت إضافة قسم جديد.");
+    categories=[...categories,{id:nextCategoryId++,name:a.name}];
+   }else categories=categories.map(c=>c.id===a.id?{...c,name:a.name}:c);
+  }
+  const saved=await db.saveSettings(current,{categories,nextCategoryId});
+  return saved?json(saved):conflict();
  }
  if(a.type==="product"){
+  const {publicData}=await db.readSettings();
+  if(!publicData.categories.some(c=>c.id===a.value.category))return error("القسم غير متاح. حدّث الصفحة واختر قسمًا آخر.",409);
   const row=await db.product(a.value,a.create);
   return row?json(row):invalid();
  }

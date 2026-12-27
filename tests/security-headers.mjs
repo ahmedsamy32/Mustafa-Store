@@ -16,7 +16,7 @@ const origin="http://127.0.0.1:"+server.address().port;
 const read=(path,options={})=>fetch(origin+path,{...options,redirect:"error",signal:AbortSignal.timeout(20000)});
 try{
  const seen=new Set();
- for(const path of ["/","/admin","/admin"]){
+ for(const path of ["/","/products","/category/0","/admin","/admin"]){
   const r=await read(path);
   assert.equal(r.status,200);
   const h=r.headers;

@@ -43,4 +43,4 @@ export function proxy(request:NextRequest){
  return response;
 }
 
-export const config={matcher:["/","/admin/:path*","/api/:path*"]};
+export const config={matcher:["/","/products","/category/:path*","/admin/:path*","/api/:path*"]};

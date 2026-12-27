@@ -5,7 +5,7 @@ export async function startPayment(order:Order){
  const {customer:c}=order;
  const [first,...rest]=c.name.split(/\s+/);
  const r=await fetch("https://accept.paymob.com/v1/intention/",{
-  method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+  method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),
   headers:{"Content-Type":"application/json",Authorization:"Token "+env.PAYMOB_SECRET_KEY},
   body:JSON.stringify({amount:order.total*100,currency:"EGP",payment_methods:[Number(env.PAYMOB_INTEGRATION_ID)],
    special_reference:order.id,expiration:1800,

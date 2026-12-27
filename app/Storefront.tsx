@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,Settings2,MessageCircle,Plus,X} from "lucide-react";
-import {categories,initial,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
+import {Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
+import {categoryPath,initial,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {Checkout,type Receipt} from "./checkout";
 
@@ -10,22 +10,25 @@ const slides=[
  {image:"feature-0",title:"نعومة اللؤلؤ",subtitle:"سلاسل وأقراط بلمسة لؤلؤية رقيقة",cta:"اكتشفي التشكيلة",term:"لؤلؤ"},
  {image:"feature-1",title:"خواتم بطابعكِ",subtitle:"اختاري بين الخطوط الجريئة والتصاميم الناعمة",cta:"تسوّقي الخواتم",term:"خاتم"}
 ];
-type View="home"|"all"|"new"|"sale";
+export type View="home"|"all"|"new"|"sale";
 type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|"help"|"";
 const navigation:[View,string][]=[["home","الرئيسية"],["all","كل المنتجات"],["new","وصل حديثًا"],["sale","العروض"]];
+const viewPath=(v:View)=>v==="home"?"/":v==="all"?"/products":"/products?view="+v;
 const titleOf=(v:View)=>navigation.find(n=>n[0]===v)?.[1]||"";
 function load<T,>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)??"null")??fallback}catch{return fallback}}
 function save(key:string,value:any){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-export default function Storefront({start}:{start:Store|null}){
+export default function Storefront({start,view,categoryId,term=""}:{start:Store|null;view:View;categoryId?:number;term?:string}){
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Record<string,number>>({}),[likes,setLikes]=useState<string[]>([]);
- const [view,setView]=useState<View>("home"),[cat,setCat]=useState(-1),[panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
- const [sort,sortBy]=useState("default"),[query,search]=useState(""),[term,match]=useState("");
+ const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
+ const [sort,sortBy]=useState("default"),[query,search]=useState("");
  const [slide,move]=useState(0),[detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
  const [receipt,remember]=useState<Receipt|null>(null),[last,lastId]=useState(""),[order,track]=useState<Order|null>(null),[trackError,warn]=useState(false);
  const menu=useRef<HTMLDivElement>(null),touch=useRef(0);
- const {settings:s,products}=shop;
- const cats=categories.map((name,i)=>({name,i,p:products.find(p=>p.category===i)})).filter(c=>c.p);
+ const {settings:s,products,categories}=shop;
+ const names=new Map(categories.map(c=>[c.id,c.name]));
+ const category=categoryId===undefined?undefined:names.get(categoryId);
+ const heading=term?"نتائج البحث عن «"+term+"»":categoryId!==undefined?(category??(loaded?"القسم غير موجود":"جارٍ تحميل القسم…")):view==="home"?"مختارات لكِ":titleOf(view);
  const current=slides[slide];
  const items=products.filter(p=>cart[p.id]>0);
  const lines=items.map(p=>({id:p.id,name:p.name,price:p.price,count:cart[p.id]}));
@@ -34,10 +37,16 @@ export default function Storefront({start}:{start:Store|null}){
  function updateCart(next:Record<string,number>){setCart(next);save("luna-bag",next)}
  function refresh(){
   fail(false);
-  request("shop").then(data=>{setShop(data);ready(true);document.title=data.settings.name+" | متجر الإكسسوارات"}).catch(()=>fail(true));
+  request("shop").then(data=>{setShop(data);ready(true)}).catch(()=>fail(true));
  }
  useEffect(()=>{
-  if(!start)refresh();else document.title=start.settings.name+" | متجر الإكسسوارات";setCart(load("luna-bag",{}));setLikes(load("luna-saved",[]));
+  if(!start)refresh();
+  function restore(){
+   setCart(load("luna-bag",{}));setLikes(load("luna-saved",[]));
+   lastId(localStorage.getItem("luna-last")||"");
+  }
+  restore();
+  window.addEventListener("pageshow",restore);
   const params=new URLSearchParams(location.search),returned=params.get("receipt");
   const recent=localStorage.getItem("luna-last")||"";
   lastId(recent);
@@ -45,8 +54,11 @@ export default function Storefront({start}:{start:Store|null}){
   const outside=(e:MouseEvent)=>{if(!menu.current?.contains(e.target as Node))drop(false)};
   const key=(e:KeyboardEvent)=>{if(e.key==="Escape")drop(false)};
   document.addEventListener("click",outside);document.addEventListener("keydown",key);
-  return ()=>{document.removeEventListener("click",outside);document.removeEventListener("keydown",key)}
+  return ()=>{window.removeEventListener("pageshow",restore);document.removeEventListener("click",outside);document.removeEventListener("keydown",key)}
  },[]);
+ useEffect(()=>{
+  document.title=view==="home"?s.name+" | متجر الإكسسوارات":heading+" | "+s.name;
+ },[view,heading,s.name]);
  useEffect(()=>{
   if(panel!=="status"||!last)return;
   let cancel=false,timer:number;
@@ -65,19 +77,18 @@ export default function Storefront({start}:{start:Store|null}){
  function setQty(id:string,n:number){const copy={...cart};if(n<=0)delete copy[id];else copy[id]=Math.min(n,20);updateCart(copy)}
  function add(p:Product,n=1){setQty(p.id,(cart[p.id]||0)+n);open("bag")}
  function toggle(id:string){const next=likes.includes(id)?likes.filter(k=>k!==id):[id,...likes];setLikes(next);save("luna-saved",next)}
- function go(next:View,i=-1,q=""){
-  open("");drop(false);setView(next);setCat(i);match(q);sortBy("default");
-  window.requestAnimationFrame(()=>{if(next==="home")window.scrollTo({top:0,behavior:"smooth"});else document.getElementById("products")?.scrollIntoView({behavior:"smooth",block:"start"})});
+ function go(next:View,q=""){
+  window.location.assign(q?"/products?q="+encodeURIComponent(q):viewPath(next));
  }
  function detailOf(p:Product){select(p);amount(1);open("detail")}
- function found(p:Product,q:string){return normalize(p.name+" "+p.description+" "+categories[p.category]).includes(normalize(q))}
- const results=products.filter(p=>(view!=="new"||p.recent)&&(view!=="sale"||p.old>p.price)&&(cat===-1||p.category===cat)&&(!term||found(p,term)));
+ function found(p:Product,q:string){return normalize(p.name+" "+p.description+" "+(names.get(p.category)??"")).includes(normalize(q))}
+ const results=products.filter(p=>(view!=="new"||p.recent)&&(view!=="sale"||p.old>p.price)&&(categoryId===undefined||p.category===categoryId)&&(!term||found(p,term)));
  if(sort!=="default")results.sort((a,b)=>sort==="asc"?a.price-b.price:b.price-a.price);
  const nav=<>{navigation.map(([v,label],index)=><div className="nav-group" key={v}>
- <button className={v===view&&cat===-1?"active":""} onClick={()=>go(v)}>{label}</button>
- {index===1&&<div className="drop" ref={menu}>
- <button className={cat!==-1?"active":""} aria-expanded={dropdown} onClick={()=>drop(!dropdown)}>الأقسام <ChevronDown size={15}/></button>
- {dropdown&&<div className="dropdown">{cats.map(c=><button key={c.i} onClick={()=>go("all",c.i)}>{c.name}</button>)}</div>}
+ <a className={v===view&&categoryId===undefined?"active":""} href={viewPath(v)}>{label}</a>
+ {index===1&&categories.length>0&&<div className="drop" ref={menu}>
+ <button className={categoryId!==undefined?"active":""} aria-expanded={dropdown} onClick={()=>drop(!dropdown)}>الأقسام <ChevronDown size={15}/></button>
+ {dropdown&&<div className="dropdown">{categories.map(c=><a key={c.id} href={categoryPath(c.id)}>{c.name}</a>)}</div>}
  </div>}</div>)}</>;
  function fav(p:Product){
   const liked=likes.includes(p.id);
@@ -101,49 +112,58 @@ export default function Storefront({start}:{start:Store|null}){
  return <>
  <header><div className="wrap top">
  <div className="mobile-tools"><button className="icon" aria-label="القائمة" onClick={()=>open("menu")}><Menu/></button>{searchButton}</div>
- <button className="logo" aria-label="الصفحة الرئيسية" onClick={()=>go("home")}><Brand name={s.name}/></button>
+ <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={s.name}/></a>
  <nav>{nav}</nav>
  <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>{searchButton}</div>
  </div></header>
  <main>
- <section className={"hero slide-"+slide} aria-label="تشكيلات المتجر" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{const shift=e.changedTouches[0].clientX-touch.current;if(Math.abs(shift)>65)move((slide+(shift>0?1:2))%3)}}>
+ {view==="home"&&<section className={"hero slide-"+slide} aria-label="تشكيلات المتجر" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{const shift=e.changedTouches[0].clientX-touch.current;if(Math.abs(shift)>65)move((slide+(shift>0?1:2))%3)}}>
  <img className="hero-image" src={"/images/"+current.image+".webp"} alt="" key={current.image} fetchPriority="high"/>
  <div className="hero-copy" key={slide} aria-live="polite">
  <h1>{current.title}</h1><p>{current.subtitle}</p>
- <button className="primary cta" onClick={()=>go("all",-1,current.term)}>{current.cta}<ShoppingBag size={20}/></button>
+ <button className="primary cta" onClick={()=>go("all",current.term)}>{current.cta}<ShoppingBag size={20}/></button>
  </div>
  <div className="dots">{slides.map((b,i)=><button aria-label={b.title} className={i===slide?"current":""} key={i} onClick={()=>move(i)} aria-current={i===slide}><span/></button>)}</div>
- </section>
+ </section>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
- <section className="wrap categories"><div className="section-head"><h2>تسوّقي حسب القسم</h2><button className="all-link" onClick={()=>go("all")}>عرض الكل</button></div>
- <div className="cat-grid">{cats.map(c=><button key={c.i} className={"category "+(c.i===cat?"selected":"")} onClick={()=>go("all",c.i)}>
- <span><img src={c.p!.photo} alt=""/></span><strong>{c.name}</strong>
- </button>)}</div></section>
- <section className="wrap collection" id="products"><div className="section-head"><h2>{term?"نتائج البحث عن «"+term+"»":cat!==-1?categories[cat]:view==="home"?"مختارات لكِ":titleOf(view)}</h2>
+ {view==="home"&&categories.length>0&&<section className="wrap categories"><div className="section-head"><h2>تسوّقي حسب القسم</h2><a className="all-link" href="/products">عرض الكل</a></div>
+ <div className="cat-grid">{categories.map(c=>{
+  const cover=products.find(p=>p.category===c.id);
+  return <a key={c.id} className="category" href={categoryPath(c.id)}>
+   <span>{cover?<img src={cover.photo} alt=""/>:<ShoppingBag size={36} aria-hidden="true"/>}</span><strong>{c.name}</strong>
+  </a>
+ })}</div></section>}
+ <section className="wrap collection" id="products">
+ {view!=="home"&&<div className="crumbs"><a href="/">الرئيسية</a>{categoryId!==undefined&&<> / <a href="/products">كل المنتجات</a></>}</div>}
+ <div className="section-head">{view==="home"?<h2>{heading}</h2>:<h1>{heading}</h1>}
  <Select value={sort} onChange={e=>sortBy(e.target.value)} aria-label="ترتيب حسب السعر"><option value="default">ترتيب حسب</option><option value="asc">الأقل سعرًا</option><option value="desc">الأعلى سعرًا</option></Select>
  </div>
- {(view!=="home"||term)&&<div className="filters"><button className={cat===-1&&view==="all"&&!term?"selected":""} onClick={()=>go("all")}>الكل</button>{cats.map(c=><button className={cat===c.i?"selected":""} key={c.i} onClick={()=>go("all",c.i)}>{c.name}</button>)}</div>}
+ {view!=="home"&&<div className="filters"><a className={categoryId===undefined&&view==="all"&&!term?"selected":""} href="/products">الكل</a>{categories.map(c=><a className={categoryId===c.id?"selected":""} aria-current={categoryId===c.id?"page":undefined} key={c.id} href={categoryPath(c.id)}>{c.name}</a>)}</div>}
  <div className="product-grid">{(view==="home"?results.slice(0,8):results).map(p=><article key={p.id}>
  <div className="product-image"><button onClick={()=>detailOf(p)} aria-label={p.name}><img src={p.photo} loading="lazy" alt={p.name}/></button>
  {fav(p)}{p.old>p.price&&<span className="sale">خصم {Math.round(100-p.price*100/p.old)}٪</span>}</div>
  <div className="product-info"><button onClick={()=>detailOf(p)}><h3>{p.name}</h3><Price p={p}/></button>
  <button className="mini" aria-label={"إضافة للسلة "+p.name} onClick={()=>add(p)}><ShoppingBag size={20}/></button></div>
  </article>)}</div>
- {!results.length&&empty("لا توجد منتجات مطابقة حاليًا.")}
- {view==="home"&&results.length>8&&<button className="secondary more" onClick={()=>go("all")}>عرض كل المنتجات</button>}
+ {loaded&&!results.length&&<div className="empty"><p>{categoryId!==undefined?"لا توجد منتجات في هذا القسم حاليًا.":"لا توجد منتجات مطابقة حاليًا."}</p>{(categoryId!==undefined||term||view!=="all")&&<a className="all-link" href="/products">عرض كل المنتجات</a>}</div>}
+ {view==="home"&&results.length>8&&<a className="secondary more" href="/products">عرض كل المنتجات</a>}
  </section></main>
- <footer><div className="wrap foot">
+ <footer>
+ <div className="wrap foot-links" role="navigation" aria-label="روابط سريعة">
+  <h3>روابط سريعة</h3>
+  <div><a href="/products">كل المنتجات</a>{categories.map(c=><a key={c.id} href={categoryPath(c.id)}>{c.name}</a>)}</div>
+ </div>
+ <div className="wrap foot">
  <Brand name={s.name}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
  {last&&<button onClick={()=>open("status")}><Package size={20}/>متابعة آخر طلب</button>}
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
- {shop.owner&&<a href="/admin"><Settings2 size={19}/>لوحة الإدارة</a>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
  {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
- {panel==="menu"&&<div className="mobile-menu pad">{navigation.map(([v,name])=><button key={v} onClick={()=>go(v)}>{name}</button>)}<h3>الأقسام</h3>{cats.map(c=><button key={c.i} onClick={()=>go("all",c.i)}>{c.name}</button>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
- {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",-1,query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",-1,query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
+ {panel==="menu"&&<div className="mobile-menu pad">{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
+ {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
  {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
- {panel==="detail"&&detail&&<div className="detail-content"><img src={detail.photo} alt={detail.name}/><div><span className="muted">{categories[detail.category]}</span><h2>{detail.name}</h2><Price p={detail}/><p>{detail.description}</p><div className="pair"><Quantity value={howMany} change={amount}/>{fav(detail)}</div>
+ {panel==="detail"&&detail&&<div className="detail-content"><img src={detail.photo} alt={detail.name}/><div><a className="all-link" href={categoryPath(detail.category)}>{names.get(detail.category)}</a><h2>{detail.name}</h2><Price p={detail}/><p>{detail.description}</p><div className="pair"><Quantity value={howMany} change={amount}/>{fav(detail)}</div>
  <button className="primary wide" disabled={(cart[detail.id]||0)+howMany>20} onClick={()=>add(detail,howMany)}><ShoppingBag size={20}/>أضيفي للسلة</button>{(cart[detail.id]||0)+howMany>20&&<p>الحد الأقصى ٢٠ قطعة من المنتج.</p>}</div></div>}
  {panel==="bag"&&(items.length?<><div className="pad bag-rows">{items.map(p=>small(p,true))}</div>
  <div className="pad checkout-footer"><Summary subtotal={subtotal} shipping={s.shipping}/><button className="primary wide" disabled={!loaded} onClick={()=>open("checkout")}>إتمام الطلب</button><button className="text-button wide" onClick={()=>open("")}>متابعة التسوّق</button></div></>:empty("سلة التسوق فارغة حاليًا."))}
