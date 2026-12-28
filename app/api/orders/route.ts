@@ -55,7 +55,7 @@ async function handlePOST(req:Request){
   totals.set(base,count);
   const limit=current.data.inventory?.[base];
   if(!p.details?.backorder&&((limit!=null&&count>limit)||(v?.quantity!=null&&l.count>v.quantity)))return changed();
-  lines.push({id:item.id,count:l.count,price:item.price,name:item.name});
+  lines.push({id:item.id,count:l.count,price:item.price,name:item.name,photo:p.photo});
  }
  if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+settings.shipping)return changed();
  const manual=method==="instapay"||method==="cash";

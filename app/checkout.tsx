@@ -2,7 +2,7 @@
 import {useState} from "react";
 import {Banknote, CreditCard, Smartphone, Clipboard, Check} from "lucide-react";
 import {digits,methods,mobile,phone,money,request,type Method,type Store,type Line} from "@/lib/catalog";
-import {Summary} from "./ui";
+import {OrderProduct,Summary} from "./ui";
 export type Receipt={id:string;method:Method;total:number};
 export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
  const [method,pay]=useState<Method>("cod");
@@ -19,7 +19,7 @@ export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Lin
   if(!mobile.test(customer.phone))return fail("أدخلي رقم موبايل مصري صحيح مكوّن من ١١ رقمًا.");
   wait(true);fail("");
   try{
-   const r=await request("orders",{id,customer,revision:store.revision,method,reference:digits(field("reference")),items:lines,total});
+   const r=await request("orders",{id,customer,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
    if(r.id!==id || (method==="card"&&!r.url))throw new Error("لم يتم تأكيد تسجيل الطلب.");
    if(r.url){localStorage.setItem("luna-last",r.id);window.location.assign(r.url);return}
    done({id:r.id,total,method});
@@ -40,7 +40,7 @@ export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Lin
  <label>رقم عملية التحويل<input name="reference" key={method} dir="ltr" minLength={4} maxLength={75} required/></label><small>لا تُدخلي رقمًا سريًا أو رمز تأكيد.</small></div>}
  {method==="card"&&<label>البريد الإلكتروني للدفع<input type="email" name="email" dir="ltr" maxLength={150} required autoComplete="email"/></label>}
  </fieldset>
- <details><summary>مراجعة المنتجات ({lines.length})</summary>{lines.map(p=><div className="pair" key={p.id}>{p.name} × {p.count}<b>{money(p.price*p.count)}</b></div>)}</details>
+ <details><summary>مراجعة المنتجات ({lines.length})</summary>{lines.map(p=><div className="pair" key={p.id}><OrderProduct item={p} quantity/><b>{money(p.price*p.count)}</b></div>)}</details>
  <Summary subtotal={subtotal} shipping={s.shipping}/>
  <p className="muted">تُستخدم بياناتك لتجهيز الطلب والتواصل معك لتوصيله.</p>
  {error&&<p className="error" role="alert">{error}</p>}

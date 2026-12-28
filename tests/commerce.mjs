@@ -90,7 +90,7 @@ globalThis.fetch=async(input,init)=>{
 function make(body,owner=false,signature=''){
  return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
 }
-const body={id:crypto.randomUUID(),revision:1,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2}]};
+const body={id:crypto.randomUUID(),revision:1,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
 assert.equal((await admin.GET(make())).status,403);
 assert.equal((await admin.POST(make({type:"settings"}))).status,403);
 const dashboard=await admin.GET(make(undefined,true));
@@ -106,6 +106,7 @@ assert.equal((await orders.POST(make(body))).status,200);
 assert.equal((await orders.POST(make(body))).status,200);
 assert.equal(tables.luna_orders.length,1);
 assert.equal((await byId(body.id)).total,700);
+assert.equal(byId(body.id).items[0].photo,"/images/gold-0.webp");
 assert.equal((await byId(body.id)).customer.phone,"01000000000");
 const updated={...state.settings,instapay:"demo@instapay",name:"Demo"};
 assert.equal((await admin.POST(make({type:"settings",revision:1,value:updated},true))).status,200);
@@ -268,6 +269,7 @@ assert.equal((await buy(0,200)).status,409);
 assert.equal((await buy(1,201,2)).status,409);
 assert.equal((await buy(1,1)).status,409);
 assert.equal((await buy(1,201)).status,200);
+assert.equal(tables.luna_orders.at(-1).items[0].photo,draft.photo);
 delete process.env.VERCEL;
 const act=operation=>modify({type:"productAction",operation,ids:[draft.id]});
 assert.equal((await act("hide")).status,200);
@@ -275,6 +277,8 @@ assert.equal((await currentShop()).products.some(p=>p.id===draft.id),false);
 assert.equal((await act("show")).status,200);
 assert.equal((await act("archive")).status,200);
 assert.equal((await db.store()).products.some(p=>p.id===draft.id),false);
+assert.equal((await db.store(undefined,true)).orderPhotos[draft.id],draft.photo);
+assert.equal((await currentShop()).orderPhotos,undefined);
 console.log("PASS | product metadata, inventory, variant checkout, price validation, visibility, archive and privacy");
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);

@@ -82,8 +82,8 @@
 .order-table th,.order-table td{padding:6px 10px;text-align:center;font-weight:470;border-bottom:1px solid #f1eaec}
 .order-table th:first-child{text-align:start}
 .order-table th:last-child,.order-table td:last-child{text-align:end}
-.order-table thead th{color:#674c56;background:#faf5f7;font-size:.79rem;font-weight:620}
-.order-table thead th:first-child{width:36%;border-start-start-radius:10px}
+.order-table thead th{overflow-wrap:normal;color:#674c56;background:#faf5f7;font-size:.79rem;font-weight:620}
+.order-table thead th:first-child{width:43%;border-start-start-radius:10px}
 .order-table thead th:last-child{border-start-end-radius:10px}
 .order-table tbody tr:nth-child(even){background:#fdfafb}
 .order-table tfoot tr:last-child>*{font-weight:700;color:var(--wine);border-bottom:0}
@@ -160,7 +160,7 @@
  .order-inner{padding:12px}
  .order-table th,.order-table td{padding:7px 4px;font-size:.77rem}
  .order-table thead th{font-size:.73rem}
- .order-table thead th:first-child{width:31%}
+ .order-table thead th:first-child{width:40%}
  .order-actions{display:grid;grid-template-columns:1fr 1fr}
  .order-actions label{grid-column:1 / -1}
  .order-actions .status-field{width:100%;justify-content:space-between}

@@ -80,12 +80,12 @@ export function database(config:Config){
   return data as T[];
  }
 
- async function products(){
+ async function allProducts(){
   const all:Product[]=[];
   // Continue until empty even if the project sets a lower response row cap.
   for(;;){
    const batch=await rows<Product>("luna_products",{select:productFields,order:"position.desc,id.desc",limit:"500",offset:String(all.length)});
-   if(!batch.length)return all.filter(p=>!p.details?.archived);
+   if(!batch.length)return all;
    all.push(...batch.map(p=>productRow.parse(p)));
   }
  }
@@ -93,8 +93,11 @@ export function database(config:Config){
   return unpack(one(await rows("luna_settings",{id:"eq.1",select:"revision,data"})));
  }
  async function store(currentSettings=readSettings(),admin=false){
-  const [current,items]=await Promise.all([currentSettings,products()]);
-  return {...current.publicData,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
+  const [current,all]=await Promise.all([currentSettings,allProducts()]);
+  const items=all.filter(p=>!p.details?.archived);
+  // Older orders have no snapshot. Keep archived photos available to the owner only.
+  const photos=admin?{orderPhotos:Object.fromEntries(all.map(p=>[p.id,p.photo]))}:{};
+  return {...current.publicData,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
  }
  async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;
@@ -108,7 +111,7 @@ export function database(config:Config){
  }
  async function categoryInUse(id:number){
   // Include hidden products as well.
-  return (await products()).some(p=>p.category===id);
+  return (await allProducts()).some(p=>!p.details?.archived&&p.category===id);
  }
  async function product(value:Product,create:boolean){
   const query:Query={select:productFields};

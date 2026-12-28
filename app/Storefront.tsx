@@ -34,7 +34,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const single=products.find(p=>p.id===productId);
  const [photoIndex,choosePhoto]=useState(0),[choice,chooseVariant]=useState("");
  const items=products.flatMap(p=>p.details?.variants?.length?p.details.variants.map(v=>variantItem(p,v)):[p]).filter(p=>cart[p.id]>0);
- const lines=items.map(p=>({id:p.id,name:p.name,price:p.price,count:cart[p.id]}));
+ const lines=items.map(p=>({id:p.id,name:p.name,photo:p.photo,price:p.price,count:cart[p.id]}));
  const count=lines.reduce((a,p)=>a+p.count,0);
  const subtotal=lines.reduce((a,p)=>a+p.count*p.price,0);
  function updateCart(next:Record<string,number>){setCart(next);save("luna-bag",next)}

@@ -4,7 +4,7 @@ import {createPortal,flushSync} from "react-dom";
 import {Check,ChevronDown,Copy,Download,MapPin,MessageCircle,Package,Phone,Printer,Save,Search,X} from "lucide-react";
 import {methods,numberOf,payments,request,type Order} from "@/lib/catalog";
 import {contactText,dateOf,orderLabels,ordersCsv,payLabels,searchOrders,timeOf,whatsapp,type Filter} from "@/lib/order-tools";
-import {Brand,Select} from "../ui";
+import {Brand,OrderProduct,Select} from "../ui";
 
 const filters=["all","new","confirmed","sent","delivered","cancelled"] as const;
 const size=50;
@@ -12,11 +12,11 @@ const size=50;
 function Price({amount}:{amount:number}){
  return <span className="order-price"><span dir="ltr">{amount.toLocaleString("en-US")}</span> ج.م</span>;
 }
-function OrderTable({order:o}:{order:Order}){
+function OrderTable({order:o,visible=true}:{order:Order;visible?:boolean}){
  return <table className="order-table" aria-label="منتجات الطلب">
   <thead><tr><th scope="col">المنتج</th><th scope="col">الكمية</th><th scope="col">سعر القطعة</th><th scope="col">الإجمالي</th></tr></thead>
   <tbody>{o.items.map(item=><tr key={item.id}>
-   <th scope="row"><bdi>{item.name}</bdi></th>
+   <th scope="row"><OrderProduct key={item.photo} item={item} visible={visible}/></th>
    <td dir="ltr">{item.count}</td>
    <td><Price amount={item.price}/></td>
    <td><Price amount={item.count*item.price}/></td>
@@ -93,7 +93,7 @@ function OrderRow({order:o,change,print}:OrderProps){
   </button>
   <div id={details} className="order-reveal" inert={!opened}>
    <div><div className="order-inner">
-    <div className="order-body"><Contact order={o}/><OrderTable order={o}/></div>
+    <div className="order-body"><Contact order={o}/><OrderTable order={o} visible={opened}/></div>
     <form onSubmit={submit} key={o.status+"-"+o.payment} className="order-form">
      {err&&<p role="alert" className="error">{err}</p>}
      <fieldset disabled={busy} className="order-actions">
@@ -118,7 +118,7 @@ function exportOrders(orders:Order[]){
  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 
-export function Orders({orders,store,change}:{orders:Order[];store:string;change:(next:Order)=>void}){
+export function Orders({orders,photos,store,change}:{orders:Order[];photos?:Record<string,string>;store:string;change:(next:Order)=>void}){
  const [query,search]=useState(""),[filter,choose]=useState<Filter>("all"),[limit,show]=useState(size);
  const [invoice,setInvoice]=useState<Order|null>(null);
  const results=useMemo(()=>searchOrders(orders,query),[query,orders]);
@@ -147,7 +147,10 @@ export function Orders({orders,store,change}:{orders:Order[];store:string;change
     <span className="order-id">رقم الطلب</span><span className="order-name">العميل</span><span className="order-total">الإجمالي</span>
     <span className="order-state">حالة الطلب</span><span className="order-pay">حالة الدفع</span><span className="order-date">التاريخ</span><span className="order-arrow"/>
    </div>
-   {filtered.slice(0,limit).map(o=><OrderRow key={o.id} order={o} change={change} print={print}/>)}
+   {filtered.slice(0,limit).map(o=>{
+    const items=o.items.map(item=>item.photo?item:{...item,photo:photos?.[item.id.split("~")[0]]});
+    return <OrderRow key={o.id} order={{...o,items}} change={change} print={print}/>;
+   })}
   </div>:<div className="empty" role="status"><Package className="stamp"/>
    {orders.length?<><h3>لا توجد طلبات مطابقة</h3><button className="text-button" onClick={()=>{choose("all");search("");show(size)}}>مسح البحث والفلاتر</button></>:<><h3>لا توجد طلبات حتى الآن</h3><p>أول طلب هيوصل هنا بمجرد تسجيله في المتجر.</p></>}
   </div>}

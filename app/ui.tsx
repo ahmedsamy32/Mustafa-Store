@@ -1,7 +1,21 @@
 "use client";
-import {useEffect,useRef,type ReactNode} from "react";
-import {ChevronDown,Minus,Plus,X} from "lucide-react";
-import {money,type Product} from "@/lib/catalog";
+import {useEffect,useRef,useState,type ReactNode} from "react";
+import {ChevronDown,ImageOff,Minus,Plus,X} from "lucide-react";
+import {money,type Line,type Product} from "@/lib/catalog";
+
+export function OrderProduct({item,visible=true,quantity=false}:{item:Line;visible?:boolean;quantity?:boolean}){
+ const [failed,setFailed]=useState(false);
+ const src=item.photo;
+ const valid=src&&/^\/(?:images\/[\w-]+\.webp|api\/image\/[\da-f-]{36})$/.test(src);
+ return <span className="order-product">
+  {visible&&valid&&!failed?
+   <a className="order-thumb" href={src} target="_blank" rel="noopener noreferrer" aria-label={"عرض صورة "+item.name}>
+    <img src={src} width={48} height={48} alt="" onError={()=>setFailed(true)}/>
+   </a>:
+   <span className="order-thumb" aria-hidden="true"><ImageOff size={17}/></span>}
+  <span><bdi>{item.name}</bdi>{quantity&&<> × <bdi dir="ltr">{item.count}</bdi></>}</span>
+ </span>;
+}
 
 export function Brand({name}:{name:string}){
  return <span className="brand" dir="ltr"><span dir="auto" className={/[\u0600-\u06ff]/.test(name)?"ar":name.length>8?"long":""}>{name}</span>

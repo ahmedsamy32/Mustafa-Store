@@ -111,6 +111,12 @@ footer{background:#fdf5f5}
 .detail-content img{width:100%;aspect-ratio:1;border-radius:16px}
 .detail-content p,.receipt p,.help p{margin:15px 0;color:var(--muted)}
 .detail-content .wide,.receipt .wide,.pad>.secondary{margin-top:22px}
+.order-product{display:flex;align-items:center;gap:9px;min-width:0;overflow-wrap:anywhere}
+.order-thumb{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:9px;background:#faf5f7;color:var(--wine);overflow:hidden;border:1px solid var(--border)}
+a.order-thumb{cursor:zoom-in}
+.order-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.order-product+b{flex-shrink:0}
+@media(max-width:600px){.order-thumb{width:34px;height:34px;border-radius:7px}.order-product{gap:6px}}
 .pair,.copy{justify-content:space-between;gap:10px;margin-block:12px}
 .row{gap:15px;padding:15px 0;border-bottom:1px solid var(--border)}
 .row img{height:82px;width:82px;border-radius:12px;min-width:82px}
