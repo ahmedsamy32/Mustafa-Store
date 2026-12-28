@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {sellable,type Details} from "./products.ts";
-import {categoryImageAllowed,visibleCategories} from "./catalog.ts";
+import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSocial} from "./catalog.ts";
 import type {Category,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
@@ -9,7 +9,16 @@ type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,order_number,method,status,payment,total";
 const orderFields=statusFields+",created,customer,items,shipping,cod_fee,reference";
+export const storePreferences={
+ logo:z.string().regex(/^(?:\/api\/image\/[a-f0-9-]{36})?$/).optional(),
+ social:z.record(z.enum(networkKeys),z.string().trim().max(500))
+  .refine(links=>networkKeys.every(key=>validSocial(key,links[key]??""))).optional(),
+ ordersOpen:z.boolean().optional(),
+ freeShippingFrom:z.number().int().min(1).max(1000000).nullable().optional(),
+ disabledRegions:z.array(z.enum(governorates)).max(governorates.length).refine(list=>new Set(list).size===list.length).optional()
+};
 const settingsSchema=z.object({
+ ...storePreferences,
  name:z.string(),shipping:z.number().int().nonnegative(),cash:z.string(),whatsapp:z.string(),
  instapay:z.string(),cards:z.boolean(),shippingRates:z.record(z.number().int().nonnegative()).optional(),
  codFee:z.number().int().nonnegative().optional()

@@ -110,3 +110,61 @@ const logout=await login.POST(make({action:"logout"},cookie));
 assert.ok(loggedOut);
 assert.ok(logout.headers.get("set-cookie").includes("Max-Age=0"));
 console.log("PASS | Supabase Auth owner, other user, credentials, expiry, cookies, permissions, logout");
+
+// Account changes must prove the existing owner session AND the current password.
+const account=await import("../app/api/admin/account/route.ts");
+let writes=0;
+const verifySession="new.verified.owner";
+const liveMock=globalThis.fetch;
+globalThis.fetch=async(input,init)=>{
+ const url=new URL(input);
+ assert.equal(url.origin,"https://auth.example.test");
+ assert.equal(init.headers.apikey,"example-test-key");
+ assert.equal(init.redirect,"manual");
+ const auth=init.headers.Authorization;
+ if(url.pathname==="/auth/v1/user"&&init.method==="GET")
+  return Response.json({...user(auth==="Bearer "+access?ownerId:otherId),email:"owner@example.test"});
+ if(url.pathname==="/auth/v1/token"){
+  const {email,password}=JSON.parse(init.body);
+  assert.equal(email,"owner@example.test");
+  if(password==="fail")return Response.json({},{status:400});
+  return Response.json({access_token:verifySession,expires_in:3600,user:user(password==="wrong-owner"?otherId:ownerId)});
+ }
+ if(url.pathname==="/auth/v1/logout"){
+  assert.equal(url.search,"?scope=local");
+  return new Response(null,{status:204});
+ }
+ if(url.pathname==="/auth/v1/user"&&init.method==="PUT"){
+  assert.equal(auth,"Bearer "+verifySession);
+  const body=JSON.parse(init.body);
+  writes++;
+  if(body.password){
+   assert.equal(body.current_password,"mock-current");
+   assert.equal(body.password,"mock-strong-secret-123");
+   assert.deepEqual(Object.keys(body).sort(),["current_password","password"]);
+  }else assert.deepEqual(body,{email:"changed@example.test"});
+  return Response.json({...user(ownerId),email:"owner@example.test",new_email:body.email});
+ }
+ throw Error("Unexpected account endpoint");
+};
+assert.equal((await account.GET(make())).status,403);
+assert.equal((await account.GET(make(undefined,other))).status,403);
+assert.deepEqual(await (await account.GET(make(undefined,cookie))).json(),{email:"owner@example.test"});
+const updatePassword={action:"password",currentPassword:"mock-current",password:"mock-strong-secret-123",confirmation:"mock-strong-secret-123"};
+const updateEmail={action:"email",email:"changed@example.test",currentPassword:"mock-current"};
+assert.equal((await account.POST(make(updatePassword,cookie,"https://other.test"))).status,403);
+assert.equal((await account.POST(make(updatePassword,other))).status,403);
+assert.equal((await account.POST(make({...updatePassword,confirmation:"not-the-same"},cookie))).status,400);
+assert.equal((await account.POST(make({...updateEmail,currentPassword:"fail"},cookie))).status,401);
+assert.equal((await account.POST(make({...updatePassword,currentPassword:"wrong-owner"},cookie))).status,403);
+assert.equal(writes,0);
+const passResponse=await account.POST(make(updatePassword,cookie));
+assert.equal(passResponse.status,200);
+assert.ok(passResponse.headers.get("set-cookie").includes("HttpOnly"));
+assert.deepEqual(await passResponse.json(),{email:"owner@example.test"});
+const emailResponse=await account.POST(make(updateEmail,cookie));
+assert.deepEqual(await emailResponse.json(),{email:"owner@example.test",pendingEmail:"changed@example.test"});
+assert.equal(writes,2);
+assert.equal((await account.POST(make(updateEmail,cookie))).status,429);
+globalThis.fetch=liveMock;
+console.log("PASS | isolated owner profile, reauthentication, email confirmation, password change, no credentials returned and rate limits");

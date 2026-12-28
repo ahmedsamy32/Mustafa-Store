@@ -18,7 +18,7 @@ function sessionCookie(token:string,seconds:number){
   (process.env.NODE_ENV==="production"?"; Secure":"");
 }
 
-async function auth(path:string,method:"GET"|"POST",token?:string,credentials?:{email:string;password:string}){
+async function auth(path:string,method:"GET"|"POST"|"PUT",token?:string,credentials?:Record<string,string>){
  const key=env.SUPABASE_SECRET_KEY?.trim();
  const base=env.SUPABASE_URL?.trim();
  if(!key||!base||!/^https:\/\/[a-z0-9.-]+\/?$/i.test(base))throw Error("Auth unavailable");
@@ -69,4 +69,60 @@ export async function signOut(req:WithHeaders){
   try{await auth("logout?scope=local","POST",token)}catch{/* Always clear the browser cookie. */}
  }
  return sessionCookie("",0);
+}
+
+const profile=identity.extend({email:z.string().email(),new_email:z.string().optional().nullable()});
+export async function ownerProfile(req:WithHeaders){
+ const token=tokenFrom(req);
+ if(!uid||!token)return null;
+ const response=await auth("user","GET",token);
+ if(response.status===401||response.status===403)return null;
+ if(!response.ok)throw Error("Auth unavailable");
+ const current=profile.safeParse(await response.json());
+ if(!current.success||current.data.id!==uid)return null;
+ return {email:current.data.email,pendingEmail:current.data.new_email||undefined};
+}
+
+type CredentialsUpdate={currentPassword:string}&({action:"email";email:string}|{action:"password";password:string});
+type Changed={ok:true;email:string;pendingEmail?:string;cookie:string}|{ok:false;status:number;error:string};
+export async function updateAccount(req:WithHeaders,change:CredentialsUpdate):Promise<Changed>{
+ const current=await ownerProfile(req);
+ if(!current)return {ok:false,status:403,error:"سجّل الدخول بحساب المالك أولًا."};
+ if(change.action==="email"&&current.email.toLowerCase()===change.email.toLowerCase())
+  return {ok:false,status:400,error:"أدخل بريدًا جديدًا مختلفًا عن الحالي."};
+ // The account to reauthenticate comes only from the verified owner session.
+ const login=await auth("token?grant_type=password","POST",undefined,{email:current.email,password:change.currentPassword});
+ const limited={ok:false as const,status:429,error:"محاولات كثيرة. انتظر قليلًا قبل إعادة المحاولة."};
+ if(login.status===429)return limited;
+ if(!login.ok){
+  if([400,401,422].includes(login.status))return {ok:false,status:401,error:"تعذّر التحقق من كلمة المرور الحالية."};
+  throw Error("Auth unavailable");
+ }
+ const verified=session.parse(await login.json());
+ const token=verified.access_token;
+ let keep=false;
+ try{
+  if(verified.user.id!==uid)return {ok:false,status:403,error:"تعذّر التحقق من هوية المالك."};
+  const body:Record<string,string>=change.action==="email"?{email:change.email}:{password:change.password,current_password:change.currentPassword};
+  // Use Supabase's authenticated user endpoint so email confirmation rules still apply.
+  const updated=await auth("user","PUT",token,body);
+  if(updated.status===429)return limited;
+  if(!updated.ok){
+   if(updated.status>=500)throw Error("Auth unavailable");
+   return {ok:false,status:400,error:change.action==="email"?
+    "تعذّر تغيير البريد. راجع العنوان أو تحقّق من رسائل التأكيد السابقة.":
+    "لم تُقبل كلمة المرور. اختر كلمة أقوى ومختلفة عن السابقة."};
+  }
+  const user=profile.parse(await updated.json());
+  if(user.id!==uid)throw Error("Invalid account response");
+  if(change.action==="email"&&user.email.toLowerCase()!==change.email.toLowerCase()&&
+     user.new_email?.toLowerCase()!==change.email.toLowerCase())
+   return {ok:false,status:409,error:"لم تؤكد الخدمة طلب تغيير البريد. راجع العنوان وحاول مرة أخرى."};
+  keep=true;
+  if(token!==tokenFrom(req))await signOut(req);
+  return {ok:true,email:user.email,pendingEmail:user.new_email||undefined,
+   cookie:sessionCookie(token,Math.min(verified.expires_in,3600))};
+ }finally{
+  if(!keep&&token!==tokenFrom(req))await auth("logout?scope=local","POST",token).catch(()=>undefined);
+ }
 }

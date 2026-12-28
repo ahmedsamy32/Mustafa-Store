@@ -2,7 +2,7 @@
 import {useState,useEffect} from "react";
 import {Package,ShoppingBag,Settings2,LayoutGrid,RefreshCw,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand} from "../ui";
-import {governorates,storeName,request,numberOf,type Order,type Store} from "@/lib/catalog";
+import {storeName,request,numberOf,type Order,type Store} from "@/lib/catalog";
 import {Overview} from "./Overview";
 import {Orders} from "./Orders";
 import type {Inventory} from "@/lib/order-tools";
@@ -12,6 +12,7 @@ import "./orders.css";
 import Products from "./Products";
 
 import Categories from "./Categories";
+import StoreSettings from "./StoreSettings";
 
 type LoginMode="supabase"|"gateway"|"unconfigured";
 function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
@@ -53,6 +54,10 @@ export default function Admin(){
  const [mode,setMode]=useState<LoginMode|null>(null);
  const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[busy,wait]=useState(false);
  const [tab,choose]=useState(0),[saved,notify]=useState("");
+ const [edited,setEdited]=useState(false);
+ function discardSettings(){
+  return tab!==3||!edited||window.confirm("لديك تغييرات في إعدادات المتجر لم تُحفظ. هل تريد تجاهلها؟");
+ }
  const [inventory,setInventory]=useState<Inventory>({});
  async function reload(){
   fail("");wait(true);notify("");
@@ -90,25 +95,14 @@ export default function Admin(){
    {error&&<button className="text-button" onClick={()=>reload()}>إعادة المحاولة</button>}
    <p><a href="/">فتح المتجر</a></p></div>;
  }
- const {settings:s,revision}=store;
- async function save(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();if(!store)return;
-  const data=new FormData(e.currentTarget);
-  const shippingRates=Object.fromEntries(governorates.flatMap((region,i)=>{
-   const rate=data.get("rate-"+i);
-   return rate===""||rate===null?[]:[[region,Number(rate)]];
-  }));
-  const value={shippingRates,codFee:Number(data.get("codFee")),whatsappTemplate:data.get("whatsappTemplate"),name:data.get("name"),whatsapp:data.get("whatsapp"),shipping:Number(data.get("shipping")),instapay:data.get("instapay"),cash:data.get("cash"),cards:data.has("cards")};
-  wait(true);fail("");notify("");
-  try{const updated=await request("admin",{type:"settings",value,revision});load({...store,...updated});notify("تم حفظ إعدادات المتجر.")}catch(e){fail((e as Error).message)}finally{wait(false)}
- }
+ const {settings:s}=store;
  return <div className="admin">
- <div className="admin-head pair"><a href="/"><Brand name={s.name}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
- <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>reload()} disabled={busy}><RefreshCw size={20}/></button></div>
+ <div className="admin-head pair"><a href="/"><Brand name={s.name} logo={s.logo}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
+ <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>{if(discardSettings())reload()}} disabled={busy}><RefreshCw size={20}/></button></div>
  <Overview store={store} inventory={inventory} busy={busy} orders={orders} onSave={(next,revision)=>{
   setInventory(next);load({...store,revision});fail("");notify("تم حفظ كميات المخزون.");
  }}/>
- <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} disabled={busy} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
+ <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} disabled={busy} className={i===tab?"on":""} onClick={()=>{if(i!==tab&&!discardSettings())return;choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}
  {tab===0&&<Orders orders={orders} photos={store.orderPhotos} template={s.whatsappTemplate} store={s.name} change={order=>{
   list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id,order.order_number));
@@ -117,26 +111,8 @@ export default function Admin(){
   load(result.store);setInventory(result.inventory);fail("");notify(message);
  }}/>}
  {tab===2&&<Categories store={store} disabled={busy} pending={wait} done={result=>{load({...store,...result});fail("");notify("")}}/>}
- {tab===3&&<form className="settings" onSubmit={save} key={revision}>
- <h3>بيانات المتجر</h3>
- <label>الاسم الظاهر في المتجر<input name="name" dir="auto" defaultValue={s.name} maxLength={36} required/></label>
- <div className="split"><label>واتساب للتواصل<input type="tel" dir="ltr" name="whatsapp" defaultValue={s.whatsapp} placeholder="01XXXXXXXXX"/></label>
- <label>شحن الطلب بالجنيه<input name="shipping" type="number" required min={0} max={5000} defaultValue={s.shipping}/></label></div>
- <details className="shipping-rates"><summary>أسعار الشحن حسب المحافظة</summary>
-  <p className="muted">اترك السعر فارغًا لتطبيق الشحن الأساسي. اكتب صفرًا للشحن المجاني.</p>
-  <div className="rate-fields">{governorates.map((region,i)=><label key={region}>{region}<input type="number" name={"rate-"+i} defaultValue={s.shippingRates?.[region]} min={0} max={5000} placeholder="السعر الأساسي"/></label>)}</div>
- </details>
- <div className="split">
-  <label>رسوم الدفع عند الاستلام بالجنيه<input name="codFee" type="number" min={0} max={5000} defaultValue={s.codFee??0}/></label>
-  <label>قالب رسالة واتساب<textarea name="whatsappTemplate" rows={3} maxLength={600} defaultValue={s.whatsappTemplate} placeholder="اتركه فارغًا للرسالة الافتراضية"/></label>
- </div>
- <p className="muted">يمكنك استخدام <bdi dir="ltr">{"{name}"}</bdi> للاسم و<bdi dir="ltr">{"{order}"}</bdi> لرقم الطلب و<bdi dir="ltr">{"{status}"}</bdi> للحالة.</p>
- <h3>الدفع والتحويلات</h3><p className="muted">الدفع عند الاستلام متاح دائمًا. اترك أي حقل فارغًا لإخفاء وسيلة التحويل. بيانات الاستلام هتظهر للعملاء، واحتساب المبلغ كمدفوع بيتم بعد مراجعتك.</p>
- <div className="split"><label>إنستا باي<input dir="ltr" name="instapay" placeholder="name@instapay" defaultValue={s.instapay}/></label><label>فودافون كاش<input type="tel" dir="ltr" name="cash" placeholder="01XXXXXXXXX" defaultValue={s.cash}/></label></div>
- <label className="checklabel"><input type="checkbox" name="cards" defaultChecked={s.cards&&store.cardReady} disabled={!store.cardReady}/>قبول البطاقات من خلال Paymob</label>
- {!store.cardReady&&<p className="muted">الدفع بالبطاقة متوقف لحين ربط حساب التاجر وإعداد رابط عام لاستقبال إشعارات الدفع. مفاتيح الدفع تُحفظ على الخادم فقط.</p>}
- <button className="primary" disabled={busy}>{busy?"جارٍ الحفظ…":"حفظ الإعدادات"}</button>
- </form>}
-
+ {tab===3&&<StoreSettings store={store} onEdit={setEdited} auth={mode==="supabase"} busy={busy} pending={wait} updated={result=>{
+  load({...store,...result});fail("");notify("");
+ }}/>}
  </div>
 }

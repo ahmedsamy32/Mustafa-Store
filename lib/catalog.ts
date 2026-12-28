@@ -12,9 +12,23 @@ export const categoryPath=(id:number,slug?:string)=>"/category/"+encodeURICompon
 export const inCategory=(categories:Category[],id:number,target:number)=>id===target||categories.some(c=>c.id===id&&c.parent===target);
 export const visibleCategories=(categories:Category[])=>categories.filter(c=>c.active!==false&&(c.parent==null||categories.some(p=>p.id===c.parent&&p.active!==false)));
 export const governorates=["القاهرة","الجيزة","الإسكندرية","الدقهلية","البحر الأحمر","البحيرة","الفيوم","الغربية","الإسماعيلية","المنوفية","المنيا","القليوبية","الوادي الجديد","السويس","أسوان","أسيوط","بني سويف","بورسعيد","دمياط","الشرقية","جنوب سيناء","كفر الشيخ","مطروح","الأقصر","قنا","شمال سيناء","سوهاج"] as const;
-export function delivery(settings:Settings,method:Method,region:string){
+export const networks={facebook:"فيسبوك",instagram:"إنستجرام",tiktok:"تيك توك",youtube:"يوتيوب"} as const;
+export type Network=keyof typeof networks;
+export const networkKeys=["facebook","instagram","tiktok","youtube"] as const satisfies readonly Network[];
+export function validSocial(key:Network,value:string){
+ if(!value)return true;
+ const sites={facebook:["facebook.com","fb.me"],instagram:["instagram.com"],tiktok:["tiktok.com"],youtube:["youtube.com","youtu.be"]};
+ try{
+  const url=new URL(value);
+  return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&value.length<=500&&
+   sites[key].some(host=>url.hostname===host||url.hostname.endsWith("."+host));
+ }catch{return false}
+}
+export const hasRegions=(s:Settings)=>!!(s.disabledRegions?.length||Object.keys(s.shippingRates??{}).length);
+export const shippingFree=(s:Settings,subtotal:number)=>s.freeShippingFrom!=null&&subtotal>=s.freeShippingFrom;
+export function delivery(settings:Settings,method:Method,region:string,subtotal:number){
  const rates=settings.shippingRates??{};
- const shipping=Object.hasOwn(rates,region)?rates[region]:settings.shipping;
+ const shipping=shippingFree(settings,subtotal)?0:Object.hasOwn(rates,region)?rates[region]:settings.shipping;
  const fee=method==="cod"?settings.codFee??0:0;
  return {shipping,fee};
 }
@@ -23,7 +37,8 @@ export type Method = keyof typeof methods;
 export const states = { new:"جديد",confirmed:"مؤكد",sent:"خرج للشحن",delivered:"تم التسليم",cancelled:"ملغي" };
 export const payments = {pending:"بانتظار الدفع", review:"بانتظار مراجعة التحويل",paid:"مدفوع",failed:"لم يكتمل الدفع",reversed:"استرداد أو إلغاء بنكي"};
 export type Product = {details?:import("./products").Details;id:string; name:string; description:string; price:number; old:number; category:number; photo:string; recent:boolean; shown:boolean}
-export type Settings = {shippingRates?:Record<string,number>;codFee?:number;whatsappTemplate?:string;name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
+export type Settings = {logo?:string;social?:Partial<Record<Network,string>>;disabledRegions?:string[];
+ ordersOpen?:boolean;freeShippingFrom?:number|null;shippingRates?:Record<string,number>;codFee?:number;whatsappTemplate?:string;name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
 export type Store = {orderPhotos?:Record<string,string>; categories:Category[]; settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
 export type Line = {id:string; name:string; photo?:string; price:number; count:number}
 export type Order = {id:string;order_number?:string;cod_fee?:number; created:number; items:Line[]; customer:{name:string;phone:string; region?:string; city:string;address:string;note:string; email:string}; total:number;shipping:number;method:Method;reference:string;status:keyof typeof states;payment:keyof typeof payments};

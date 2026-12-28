@@ -33,12 +33,14 @@ export function searchOrders(orders:Order[],query:string){
 }
 
 export const destination=(o:Order)=>[o.customer.region,o.customer.city].filter(Boolean).join("، ");
+export const defaultMessage="أهلًا {name}، حالة طلبك رقم #{order} حاليًا «{status}».";
+export function orderMessage(template:string|undefined,fields:Record<"name"|"order"|"status",string>){
+ return (template?.trim()||defaultMessage).replace(/\{(name|order|status)\}/g,(_,field:keyof typeof fields)=>fields[field]);
+}
 export function whatsapp(order:Order,template?:string){
  const target=phone(order.customer.phone);
  if(!/^01[0125]\d{8}$/.test(target))return null;
- const fields:Record<string,string>={name:order.customer.name,order:numberOf(order.id,order.order_number),status:orderLabels[order.status]};
- const message=(template?.trim()||"أهلًا {name}، حالة طلبك رقم #{order} حاليًا «{status}».")
-  .replace(/\{(name|order|status)\}/g,(_,field:string)=>fields[field]);
+ const message=orderMessage(template,{name:order.customer.name,order:numberOf(order.id,order.order_number),status:orderLabels[order.status]});
  return "https://wa.me/2"+target+"?text="+encodeURIComponent(message);
 }
 

@@ -1,4 +1,5 @@
 import {saveProduct,productAction,productProblem} from "@/lib/product-validation";
+import {storePreferences} from "@/lib/supabase";
 import {slugify,variantSum} from "@/lib/products";
 import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
@@ -9,6 +10,7 @@ export const dynamic="force-dynamic";
 const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
 const settings=z.object({
+ ...storePreferences,
  name:z.string().trim().min(1).max(36),whatsapp:mobileOrBlank,cash:mobileOrBlank,
  instapay:z.string().trim().max(85).refine(v=>v===""||/^[a-z0-9._-]+@instapay$/i.test(v)||mobile.test(v)),shipping:z.number().int().min(0).max(5000),cards:z.boolean(),
  shippingRates:z.record(z.enum(governorates),z.number().int().min(0).max(5000)).optional(),
@@ -51,6 +53,8 @@ async function handlePOST(req:Request){
  const body=await readJson(req,98304);
  if(body instanceof Response)return body;
  const parsed=action.safeParse(body.data);
+ if(!parsed.success&&body.data&&typeof body.data==="object"&&"type" in body.data&&body.data.type==="settings")
+  return error("راجع أرقام التواصل والتحويل وروابط الحسابات وأسعار الشحن.");
  if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="value"))return error("راجع بيانات المنتج والأسعار والرابط والصور والخيارات.");
  if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("أدخل اسم قسم واضحًا من ١ إلى ٤٨ حرفًا.");
  if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");

@@ -3,7 +3,7 @@ import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
-import {delivery,governorates,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
+import {delivery,governorates,hasRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
@@ -38,10 +38,11 @@ async function handlePOST(req:Request){
  const snapshot=db.readSettings();
  const [store,current]=await Promise.all([getStore(snapshot,true),snapshot]);
  const {settings}=store;
+ if(settings.ordersOpen===false)return error("استقبال الطلبات الجديدة متوقف مؤقتًا. حاولي لاحقًا.",409);
  const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
  if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
- if(Object.keys(settings.shippingRates??{}).length&&!customer.region)return error("اختاري محافظة التوصيل.");
- const {shipping,fee}=delivery(settings,method,customer.region??"");
+ if(hasRegions(settings)&&!customer.region)return error("اختاري محافظة التوصيل.");
+ if(customer.region&&settings.disabledRegions?.includes(customer.region))return error("التوصيل غير متاح لهذه المحافظة حاليًا.",409);
  const categories=new Set(visibleCategories(store.categories).map(c=>c.id));
  const lines:Line[]=[];
  const totals=new Map<string,number>();
@@ -60,7 +61,9 @@ async function handlePOST(req:Request){
   if(!p.details?.backorder&&((limit!=null&&count>limit)||(v?.quantity!=null&&l.count>v.quantity)))return changed();
   lines.push({id:item.id,count:l.count,price:item.price,name:item.name,photo:p.photo});
  }
- if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+shipping+fee)return changed();
+ const subtotal=lines.reduce((s,p)=>s+p.price*p.count,0);
+ const {shipping,fee}=delivery(settings,method,customer.region??"",subtotal);
+ if(total!==subtotal+shipping+fee)return changed();
  const manual=method==="instapay"||method==="cash";
  if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
  if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");

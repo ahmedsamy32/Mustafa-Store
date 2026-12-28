@@ -19,6 +19,9 @@ header{position:sticky;top:0;background:#fff;z-index:10;box-shadow:0 1px 0 #5f15
 .top{height:var(--nav);justify-content:space-between;gap:2rem}
 .logo{flex-shrink:0}
 .brand{color:var(--wine);gap:8px;justify-content:center}
+.brand img.store-logo{width:clamp(32px,4vw,54px);height:clamp(32px,4vw,54px);object-fit:contain}
+.store-pause{text-align:center;background:var(--pale);color:var(--wine);padding:10px 16px;font-weight:570}
+.social-links{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--wine)}
 .brand>span{font:normal clamp(2rem,2.86vw,2.85rem)/1.2 "Times New Roman",Georgia,serif;letter-spacing:.095em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:23vw}
 .brand .long{font-size:clamp(1.5rem,2.6vw,2.5rem);letter-spacing:.02em}
 .brand .ar{font:680 2rem/1.45 Arabic,sans-serif;letter-spacing:normal}

@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
-import {categoryPath,inCategory,initial,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
+import {categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
@@ -33,6 +33,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const [receipt,remember]=useState<Receipt|null>(null),[last,lastId]=useState(""),[order,track]=useState<Order|null>(null),[trackError,warn]=useState(false);
  const menu=useRef<HTMLDivElement>(null),touch=useRef(0);
  const {settings:s,products,categories}=shop;
+ const paused=s.ordersOpen===false||s.disabledRegions?.length===governorates.length;
  const names=new Map(categories.map(c=>[c.id,c.name]));
  const currentCategory=categories.find(c=>c.id===categoryId);
  const category=currentCategory?.name;
@@ -160,10 +161,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  return <>
  <header><div className="wrap top">
  <div className="mobile-tools"><button className="icon" aria-label="القائمة" onClick={()=>open("menu")}><Menu/></button>{searchButton}</div>
- <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={s.name}/></a>
+ <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={s.name} logo={s.logo}/></a>
  <nav>{nav}</nav>
  <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>{searchButton}</div>
  </div></header>
+ {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. يمكنكِ تصفّح المنتجات ومتابعة طلباتك السابقة.</div>}
  <main>
  {view==="home"&&<section className={"hero slide-"+slide} aria-label="تشكيلات المتجر" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{const shift=e.changedTouches[0].clientX-touch.current;if(Math.abs(shift)>65)move((slide+(shift>0?1:2))%3)}}>
  <img className="hero-image" src={"/images/"+current.image+".webp"} alt="" key={current.image} fetchPriority="high"/>
@@ -208,10 +210,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   <div><a href="/products">كل المنتجات</a>{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}</div>
  </div>
  <div className="wrap foot">
- <Brand name={s.name}/>
+ <Brand name={s.name} logo={s.logo}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
  {last&&<button onClick={()=>open("status")}><Package size={20}/>متابعة آخر طلب</button>}
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
+ {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
  {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
  {panel==="menu"&&<div className="mobile-menu pad">{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
@@ -219,12 +222,13 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
  {panel==="detail"&&detail&&productContent(detail)}
  {panel==="bag"&&(items.length?<><div className="pad bag-rows">{items.map(p=>small(p,true))}</div>
- <div className="pad checkout-footer"><Summary subtotal={subtotal} shipping={s.shipping} estimate={!!Object.keys(s.shippingRates??{}).length||!!s.codFee}/><button className="primary wide" disabled={!loaded} onClick={()=>open("checkout")}>إتمام الطلب</button><button className="text-button wide" onClick={()=>open("")}>متابعة التسوّق</button></div></>:empty("سلة التسوق فارغة حاليًا."))}
+ <div className="pad checkout-footer">{s.freeShippingFrom!=null&&<p className="muted">{shippingFree(s,subtotal)?"طلبكِ مؤهل للشحن المجاني.":"أضيفي منتجات بقيمة "+money(s.freeShippingFrom-subtotal)+" للشحن المجاني."}</p>}
+ <Summary subtotal={subtotal} shipping={shippingFree(s,subtotal)?0:s.shipping} estimate={hasRegions(s)||!!s.codFee}/><button className="primary wide" disabled={!loaded||paused} onClick={()=>open("checkout")}>{paused?"الطلبات متوقفة مؤقتًا":"إتمام الطلب"}</button><button className="text-button wide" onClick={()=>open("")}>متابعة التسوّق</button></div></>:empty("سلة التسوق فارغة حاليًا."))}
  {panel==="checkout"&&<Checkout store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember(r);updateCart({});lastId(r.id);localStorage.setItem("luna-last",r.id);open("success")}}/>}
  {panel==="success"&&receipt&&<div className="pad receipt"><Check className="stamp"/><h2>تم تسجيل طلبكِ</h2><p>{receipt.method==="cod"?"هنتواصل معاكِ لتأكيد العنوان قبل الشحن.":"هنراجع التحويل ونتواصل معاكِ لتأكيد الطلب."}</p>
  <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><button className="primary wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
  {panel==="status"&&<div className="pad receipt"><Clock3 className="stamp"/><h2>طلب رقم <bdi>{numberOf(last,order?.order_number)}</bdi></h2>{order?<><div className="pair">حالة الطلب<b>{states[order.status]}</b></div><div className="pair">{methods[order.method]}<b>{payments[order.payment]}</b></div><div className="pair">الإجمالي<b>{money(order.total)}</b></div>{order.method==="card"&&order.payment==="pending"&&<p>في انتظار تأكيد Paymob. لا تعيدي الدفع أثناء المراجعة.</p>}</>:<p>{trackError?"تعذر الوصول للطلب.":"جارٍ استرجاع حالة الطلب…"}</p>}</div>}
- {panel==="help"&&<div className="pad help"><h3>مصاريف الشحن</h3><p>{Object.keys(s.shippingRates??{}).length?"تظهر تكلفة الشحن حسب المحافظة عند إتمام الطلب.":s.shipping?money(s.shipping)+" لكل طلب.":"الشحن مجاني."} {!!s.codFee&&"رسوم الدفع عند الاستلام "+money(s.codFee)+"."} هنأكد تفاصيل التوصيل معاكِ على رقم الموبايل المسجّل في الطلب.</p><h3>الدفع</h3><p>الدفع عند الاستلام متاح.{(s.cash||s.instapay)&&" التحويلات بتتراجع قبل تأكيد الطلب."}{s.cards&&shop.cardReady&&" ممكن كمان تدفعي بالبطاقة عن طريق Paymob."}</p></div>}
+ {panel==="help"&&<div className="pad help"><h3>مصاريف الشحن</h3><p>{hasRegions(s)?"تظهر تكلفة الشحن حسب المحافظة عند إتمام الطلب.":s.shipping?money(s.shipping)+" لكل طلب.":"الشحن مجاني."} {s.freeShippingFrom!=null&&"الشحن مجاني للمنتجات بقيمة "+money(s.freeShippingFrom)+" أو أكثر. "} {!!s.codFee&&"رسوم الدفع عند الاستلام "+money(s.codFee)+"."} هنأكد تفاصيل التوصيل معاكِ على رقم الموبايل المسجّل في الطلب.</p><h3>الدفع</h3><p>الدفع عند الاستلام متاح.{(s.cash||s.instapay)&&" التحويلات بتتراجع قبل تأكيد الطلب."}{s.cards&&shop.cardReady&&" ممكن كمان تدفعي بالبطاقة عن طريق Paymob."}</p></div>}
  </Modal>}
  </>
 }

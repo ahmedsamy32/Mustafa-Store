@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 import {Banknote, CreditCard, Smartphone, Clipboard, Check} from "lucide-react";
-import {delivery,governorates,digits,methods,mobile,phone,money,request,type Method,type Store,type Line} from "@/lib/catalog";
+import {delivery,governorates,hasRegions,digits,methods,mobile,phone,money,request,type Method,type Store,type Line} from "@/lib/catalog";
 import {OrderProduct,Select,Summary} from "./ui";
 export type Receipt={id:string;order_number?:string;method:Method;total:number};
 export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
@@ -9,8 +9,9 @@ export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Lin
  const [id]=useState(()=>crypto.randomUUID());
  const [error,fail]=useState(""),[busy,wait]=useState(false),[copied,copy]=useState(false);
  const [region,setRegion]=useState("");
- const s=store.settings,regional=!!Object.keys(s.shippingRates??{}).length;
- const {shipping,fee}=delivery(s,method,region);
+ const s=store.settings,regional=hasRegions(s);
+ const regions=governorates.filter(g=>!s.disabledRegions?.includes(g));
+ const {shipping,fee}=delivery(s,method,region,subtotal);
  const total=subtotal+shipping+fee;
  const target=method==="instapay"||method==="cash"?s[method]:"";
  const available=["cod",...(s.instapay?["instapay"]:[]),...(s.cash?["cash"]:[]),...(s.cards&&store.cardReady?["card"]:[])] as Method[];
@@ -28,12 +29,13 @@ export function Checkout({store,lines,subtotal,back,done}:{store:Store;lines:Lin
    done({id:r.id,order_number:r.order_number,total,method});
   }catch(err){fail((err as Error).message)}finally{wait(false)}
  }
+ if(s.ordersOpen===false||!regions.length)return <p className="pad" role="status">استقبال الطلبات متوقف مؤقتًا.</p>;
  return <form onSubmit={submit} className="checkout pad">
  <fieldset disabled={busy}><legend>بيانات التوصيل</legend>
  <label>الاسم بالكامل<input name="name" required minLength={2} maxLength={90} autoComplete="name"/></label>
  {regional&&<label>المحافظة<Select value={region} onChange={e=>setRegion(e.target.value)} required>
   <option value="">اختاري المحافظة</option>
-  {governorates.map(g=><option key={g} value={g}>{g}</option>)}
+  {regions.map(g=><option key={g} value={g}>{g}</option>)}
  </Select></label>}
  <div className="split"><label>رقم الموبايل<input required type="tel" name="phone" autoComplete="tel" dir="ltr" placeholder="01XXXXXXXXX" maxLength={18}/></label>
  <label>{regional?"المدينة أو المركز":"المحافظة والمدينة"}<input required minLength={2} maxLength={60} name="city" autoComplete="address-level2" placeholder={regional?"مدينة نصر":"القاهرة، مدينة نصر"}/></label></div>
