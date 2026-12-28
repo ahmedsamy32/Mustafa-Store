@@ -1,10 +1,10 @@
 import {z} from "zod";
 import {sellable,type Details} from "./products.ts";
 import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSocial} from "./catalog.ts";
-import type {Category,Order,Product,Settings} from "./catalog";
+import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
-type Table="rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
+type Table="rpc/mustafa_start_session"|"mustafa_customers"|"mustafa_customer_sessions"|"rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
 type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,order_number,method,status,payment,total";
@@ -76,7 +76,7 @@ function one<T>(rows:T[]):T|null{
 
 // Server-side PostgREST access. Paths, projections and filters are chosen here only.
 export function database(config:Config){
- async function rows<T>(table:Table,query:Query,method:"GET"|"POST"|"PATCH"="GET",body?:unknown):Promise<T[]>{
+ async function rows<T>(table:Table,query:Query,method:"GET"|"POST"|"PATCH"|"DELETE"="GET",body?:unknown):Promise<T[]>{
   const key=config.SUPABASE_SECRET_KEY?.trim();
   const base=config.SUPABASE_URL?.trim();
   if(!key||!base)throw new DatabaseError(503,"MISSING_CONFIGURATION");
@@ -89,7 +89,7 @@ export function database(config:Config){
   const headers:Record<string,string>={apikey:key,Accept:"application/json"};
   if(key.startsWith("eyJ"))headers.Authorization="Bearer "+key;
   if(method!=="GET"){
-   headers["Content-Type"]="application/json";
+   if(method!=="DELETE")headers["Content-Type"]="application/json";
    headers.Prefer="return=representation";
   }
   const response=await fetch(url.href,{method,headers,body:JSON.stringify(body),
@@ -165,7 +165,7 @@ export function database(config:Config){
   const row=one(await rows("mustafa_products",query,create?"POST":"PATCH",create?{...value,position:Date.now()}:value));
   return row?productRow.parse(row):null;
  }
- async function insert(order:Order&{gateway_order?:string}){
+ async function insert(order:Order&{gateway_order?:string;customer_id?:string}){
   try{
    const saved=one(await rows<{id:string;order_number:string}>("mustafa_orders",{select:"id,order_number"},"POST",order));
    if(saved?.id!==order.id)throw new DatabaseError(502,"UNCONFIRMED_INSERT");
@@ -173,8 +173,8 @@ export function database(config:Config){
   }catch(err){
    if(!(err instanceof DatabaseError)||err.code!=="23505"||order.method==="card")throw err;
    // A retry is only successful for the very same checkout, never just the same total.
-   const old=one(await rows<Order>("mustafa_orders",{id:"eq."+order.id,select:orderFields}));
-   if(!old||old.total!==order.total||old.shipping!==order.shipping||old.method!==order.method||
+   const old=one(await rows<Order&{customer_id?:string|null}>("mustafa_orders",{id:"eq."+order.id,select:orderFields+",customer_id"}));
+   if(!old||(old.customer_id??null)!==(order.customer_id??null)||old.total!==order.total||old.shipping!==order.shipping||old.method!==order.method||
     (old.cod_fee??0)!==(order.cod_fee??0)||old.reference!==order.reference||old.items.length!==order.items.length||
     !Object.entries(order.customer).every(([k,v])=>old.customer[k as keyof Order["customer"]]===v)||
     !order.items.every((p,i)=>p.id===old.items[i].id&&p.count===old.items[i].count&&p.price===old.items[i].price))
@@ -199,13 +199,36 @@ export function database(config:Config){
   if(saved.saved_revision!==expected+1)throw new DatabaseError(502,"UNCONFIRMED_PRODUCT");
   return true;
  }
+ type CustomerRow=CustomerProfile&{id:string};
+ async function customerSession(tokenHash:string){
+  const session=one(await rows<{mustafa_customers:CustomerRow}>("mustafa_customer_sessions",{
+   token_hash:"eq."+tokenHash,expires_at:"gt."+new Date().toISOString(),
+   select:"mustafa_customers(id,name,phone)"
+  }));
+  return session?.mustafa_customers??null;
+ }
+ async function startSession(tokenHash:string,account:{id:string}|(CustomerProfile&{password_hash:string})){
+  const params="id" in account?{p_customer_id:account.id}:
+   {p_phone:account.phone,p_name:account.name,p_password_hash:account.password_hash};
+  const row=one(await rows<CustomerRow>("rpc/mustafa_start_session",{},"POST",{p_token_hash:tokenHash,...params}));
+  if(!row?.id||("id" in account?row.id!==account.id:row.phone!==account.phone))throw new DatabaseError(502,"SESSION_UNCONFIRMED");
+  return row;
+ }
  return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
+  customerSession,startSession,
+  customerLogin:async(phone:string)=>one(await rows<{id:string;password_hash:string}>("mustafa_customers",{phone:"eq."+phone,select:"id,password_hash"})),
+  endSession:(hash:string)=>rows("mustafa_customer_sessions",{token_hash:"eq."+hash,select:"customer_id"},"DELETE"),
+  customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"order_number,created,total,status,payment,method",order:"created.desc,id.desc",limit:"20"}),
   orders:(offset:number)=>rows<Order>("mustafa_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
   status:async(id:string)=>one(await rows<Status>("mustafa_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("mustafa_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
   check:async()=>{
    const data=await store();
-   await rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn",limit:"0"});
+   await Promise.all([
+    rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn,customer_id",limit:"0"}),
+    rows("mustafa_customers",{select:"id,name,phone,password_hash",limit:"0"}),
+    rows("mustafa_customer_sessions",{select:"token_hash,expires_at,mustafa_customers(id,name,phone)",limit:"0"})
+   ]);
    return {products:data.products.length,categories:data.categories.length,revision:data.revision};
   }
  };

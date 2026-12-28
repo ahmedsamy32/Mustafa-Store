@@ -40,6 +40,8 @@ export type Product = {details?:import("./products").Details;id:string; name:str
 export type Settings = {logo?:string;social?:Partial<Record<Network,string>>;disabledRegions?:string[];
  ordersOpen?:boolean;freeShippingFrom?:number|null;shippingRates?:Record<string,number>;codFee?:number;whatsappTemplate?:string;name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
 export type Store = {orderPhotos?:Record<string,string>; categories:Category[]; settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
+export type CustomerProfile={name:string;phone:string};
+export type CustomerOrder=Pick<Order,"order_number"|"created"|"total"|"status"|"payment"|"method">;
 export type Line = {id:string; name:string; photo?:string; price:number; count:number}
 export type Order = {id:string;order_number?:string;cod_fee?:number; created:number; items:Line[]; customer:{name:string;phone:string; region?:string; city:string;address:string;note:string; email:string}; total:number;shipping:number;method:Method;reference:string;status:keyof typeof states;payment:keyof typeof payments};
 export const storeName="Mustafa-Store";

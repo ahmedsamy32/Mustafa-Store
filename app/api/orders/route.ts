@@ -5,9 +5,11 @@ import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
 import {delivery,governorates,hasRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
+import {customerFor} from "@/lib/customer-session";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
 const input=z.object({
+ accountPhone:z.string().regex(mobile).optional(),
  id:z.string().uuid(),revision:z.number().int().nonnegative(),
  customer:z.object({
   name:z.string().trim().min(2).max(90),phone:z.string().transform(phone).refine(n=>mobile.test(n)),
@@ -67,7 +69,11 @@ async function handlePOST(req:Request){
  const manual=method==="instapay"||method==="cash";
  if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
  if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
- const order:Order={id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
+ // The session alone confers ownership. Reject a stale form if a different account signed in.
+ const account=await customerFor(req);
+ if(account?.phone!==result.data.accountPhone)
+  return error("تغيّرت جلسة الحساب. حدّثي الصفحة وراجعي الحساب قبل إتمام الطلب.",409);
+ const order:Order&{customer_id?:string}={...(account?{customer_id:account.id}:{}),id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
  if(method==="card"){
   if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. راجعي حالة الطلب.",409);
   try{

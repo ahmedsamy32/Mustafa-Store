@@ -22,7 +22,7 @@ const upload=await import("../app/api/upload/route.ts");
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
  mustafa_products:initial.products.map((p,i)=>({...p,position:100-i})),
- mustafa_orders:[]
+ mustafa_orders:[],mustafa_customers:[],mustafa_customer_sessions:[]
 };
 const state=initial, byId=id=>tables.mustafa_orders.find(o=>o.id===id);
 let failure="";

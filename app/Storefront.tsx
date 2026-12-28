@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
+import {CustomerAccount,useCustomer} from "./CustomerAccount";
+import {UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
 import {categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
@@ -12,7 +13,7 @@ const slides=[
  {image:"feature-1",title:"خواتم بطابعكِ",subtitle:"اختاري بين الخطوط الجريئة والتصاميم الناعمة",cta:"تسوّقي الخواتم",term:"خاتم"}
 ];
 export type View="home"|"all"|"new"|"sale";
-type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|"help"|"";
+type Panel="account"|"menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|"help"|"";
 const navigation:[View,string][]=[["home","الرئيسية"],["all","كل المنتجات"],["new","وصل حديثًا"],["sale","العروض"]];
 const viewPath=(v:View)=>v==="home"?"/":v==="all"?"/products":"/products?view="+v;
 const titleOf=(v:View)=>navigation.find(n=>n[0]===v)?.[1]||"";
@@ -28,6 +29,18 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Record<string,number>>({}),[likes,setLikes]=useState<string[]>([]);
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
+ const {customer,change}=useCustomer();
+ const [fromBag,returnToBag]=useState(false);
+ function account(){
+  returnToBag(panel==="bag");open("account");
+ }
+ function session(next:typeof customer){
+  change(next);
+  if(!next){
+   lastId("");track(null);remember(null);
+   try{localStorage.removeItem("luna-last")}catch{}
+  }
+ }
  const [sort,sortBy]=useState("default"),[query,search]=useState("");
  const [slide,move]=useState(0),[detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
  const [receipt,remember]=useState<Receipt|null>(null),[last,lastId]=useState(""),[order,track]=useState<Order|null>(null),[trackError,warn]=useState(false);
@@ -155,7 +168,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const bagButton=<button className="icon bag-btn" aria-label={"سلة التسوق، "+count} onClick={()=>open("bag")}><ShoppingBag/><span className="badge">{count}</span></button>;
  const searchButton=<button className="icon" aria-label="بحث" onClick={()=>{search("");open("search")}}><Search/></button>;
  const empty=(label:string)=><div className="empty"><p>{label}</p><button className="primary" onClick={()=>go("all")}>تسوّقي الآن</button></div>;
- const head:Record<Panel,string>={"":"","menu":"القائمة",search:"البحث",likes:"المفضلة",detail:"تفاصيل المنتج",bag:"سلة التسوق",checkout:"إتمام الطلب",success:"تفاصيل الطلب",status:"متابعة الطلب",help:"الشحن والدفع"};
+ const head:Record<Panel,string>={"":"",account:customer?"حسابي":"حساب العميل","menu":"القائمة",search:"البحث",likes:"المفضلة",detail:"تفاصيل المنتج",bag:"سلة التسوق",checkout:"إتمام الطلب",success:"تفاصيل الطلب",status:"متابعة الطلب",help:"الشحن والدفع"};
  const saved=products.filter(p=>likes.includes(p.id));
  const matches=products.filter(p=>found(p,query)).slice(0,6);
  return <>
@@ -163,7 +176,8 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="mobile-tools"><button className="icon" aria-label="القائمة" onClick={()=>open("menu")}><Menu/></button>{searchButton}</div>
  <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={s.name} logo={s.logo}/></a>
  <nav>{nav}</nav>
- <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>{searchButton}</div>
+ <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>
+ <button className={"icon customer-entry"+(customer?" signed-in":"")} aria-label={customer?"حسابي":"تسجيل دخول العميل"} title={customer?"حسابي":"تسجيل الدخول أو إنشاء حساب"} onClick={account}><UserRound/></button>{searchButton}</div>
  </div></header>
  {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. يمكنكِ تصفّح المنتجات ومتابعة طلباتك السابقة.</div>}
  <main>
@@ -216,15 +230,18 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
- {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
- {panel==="menu"&&<div className="mobile-menu pad">{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
+ {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"||panel==="account"?"center":""}>
+ {panel==="account"&&<CustomerAccount customer={customer} onChange={session} back={fromBag?()=>open("bag"):undefined}/>}
+ {panel==="menu"&&<div className="mobile-menu pad"><button onClick={account}>{customer?"حسابي":"تسجيل الدخول"}</button>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
  {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
  {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
  {panel==="detail"&&detail&&productContent(detail)}
  {panel==="bag"&&(items.length?<><div className="pad bag-rows">{items.map(p=>small(p,true))}</div>
- <div className="pad checkout-footer">{s.freeShippingFrom!=null&&<p className="muted">{shippingFree(s,subtotal)?"طلبكِ مؤهل للشحن المجاني.":"أضيفي منتجات بقيمة "+money(s.freeShippingFrom-subtotal)+" للشحن المجاني."}</p>}
+ <div className="pad checkout-footer">
+ <button className="customer-link" onClick={account}><UserRound size={18}/>{customer?<><span>حسابي</span><bdi dir="ltr">{customer.phone}</bdi></>:<><span>تسجيل الدخول</span><small>أو أكملي الطلب كضيفة</small></>}</button>
+ {s.freeShippingFrom!=null&&<p className="muted">{shippingFree(s,subtotal)?"طلبكِ مؤهل للشحن المجاني.":"أضيفي منتجات بقيمة "+money(s.freeShippingFrom-subtotal)+" للشحن المجاني."}</p>}
  <Summary subtotal={subtotal} shipping={shippingFree(s,subtotal)?0:s.shipping} estimate={hasRegions(s)||!!s.codFee}/><button className="primary wide" disabled={!loaded||paused} onClick={()=>open("checkout")}>{paused?"الطلبات متوقفة مؤقتًا":"إتمام الطلب"}</button><button className="text-button wide" onClick={()=>open("")}>متابعة التسوّق</button></div></>:empty("سلة التسوق فارغة حاليًا."))}
- {panel==="checkout"&&<Checkout store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember(r);updateCart({});lastId(r.id);localStorage.setItem("luna-last",r.id);open("success")}}/>}
+ {panel==="checkout"&&<Checkout profile={customer} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember(r);updateCart({});lastId(r.id);localStorage.setItem("luna-last",r.id);open("success")}}/>}
  {panel==="success"&&receipt&&<div className="pad receipt"><Check className="stamp"/><h2>تم تسجيل طلبكِ</h2><p>{receipt.method==="cod"?"هنتواصل معاكِ لتأكيد العنوان قبل الشحن.":"هنراجع التحويل ونتواصل معاكِ لتأكيد الطلب."}</p>
  <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><button className="primary wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
  {panel==="status"&&<div className="pad receipt"><Clock3 className="stamp"/><h2>طلب رقم <bdi>{numberOf(last,order?.order_number)}</bdi></h2>{order?<><div className="pair">حالة الطلب<b>{states[order.status]}</b></div><div className="pair">{methods[order.method]}<b>{payments[order.payment]}</b></div><div className="pair">الإجمالي<b>{money(order.total)}</b></div>{order.method==="card"&&order.payment==="pending"&&<p>في انتظار تأكيد Paymob. لا تعيدي الدفع أثناء المراجعة.</p>}</>:<p>{trackError?"تعذر الوصول للطلب.":"جارٍ استرجاع حالة الطلب…"}</p>}</div>}

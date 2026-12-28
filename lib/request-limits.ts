@@ -1,5 +1,5 @@
 // Short-lived, per-instance backstop. A platform-wide quota belongs at the edge.
-const perMinute={login:8,account:6,checkout:20,tracking:60,upload:20,catalog:90};
+const perMinute={login:8,account:6,customerLogin:10,customerRegister:5,checkout:20,tracking:60,upload:20,catalog:90};
 type Scope=keyof typeof perMinute;
 const buckets=new Map<string,number>();
 let minute=-1;
