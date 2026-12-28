@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Eye,EyeOff,LogOut,Package,UserRound} from "lucide-react";
+import {OrderProduct} from "./ui";
+import {ChevronDown,Eye,EyeOff,Heart,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 import {digits,methods,mobile,money,payments,phone,request,states,type CustomerOrder,type CustomerProfile} from "@/lib/catalog";
 import "./customer.css";
 
@@ -8,10 +9,12 @@ type Profile=CustomerProfile|null;
 
 export function useCustomer(){
  const [customer,setCustomer]=useState<Profile>(null);
+ const [restoring,loading]=useState(true),[unavailable,fail]=useState(false);
+ const [attempt,retry]=useState(0);
  const version=useRef(0);
  function change(next:Profile){
   version.current++;
-  setCustomer(next);
+  setCustomer(next);loading(false);fail(false);
  }
  useEffect(()=>{
   async function restore(){
@@ -19,9 +22,14 @@ export function useCustomer(){
    const current=++version.current;
    try{
     const result=await request("customer");
-    if(current===version.current)setCustomer(result.customer);
+    if(current===version.current){
+     setCustomer(result.customer);
+     fail(false);
+    }
    }catch{
-    // Keep the current form intact. Checkout will validate the session again.
+    if(current===version.current)fail(true);
+   }finally{
+    if(current===version.current)loading(false);
    }
   }
   restore();
@@ -33,8 +41,8 @@ export function useCustomer(){
    window.removeEventListener("pageshow",onShow);
    document.removeEventListener("visibilitychange",restore);
   };
- },[]);
- return {customer,change};
+ },[attempt]);
+ return {customer,change,restoring,unavailable,reload:()=>{loading(true);retry(n=>n+1)}};
 }
 
 function MyOrders({profile,onChange}:{profile:CustomerProfile;onChange:(value:Profile)=>void}){
@@ -53,17 +61,32 @@ function MyOrders({profile,onChange}:{profile:CustomerProfile;onChange:(value:Pr
   }).catch(()=>{if(current)fail(true)});
   return ()=>{current=false};
  },[profile.phone,attempt]);
- return <section className="customer-orders">
-  <h3><Package size={19}/>طلباتي</h3>
-  {failed?<p role="alert">تعذّر تحميل الطلبات. <button className="text-button" onClick={()=>retry(n=>n+1)}>إعادة المحاولة</button></p>:
+ return <section className="customer-orders" aria-label="طلباتي">
+  <div className="orders-heading">
+   <h2><Package size={22}/>طلباتي</h2>
+   <button onClick={()=>{setOrders(null);retry(n=>n+1)}} disabled={!orders&&!failed}><RefreshCw size={16}/>تحديث</button>
+  </div>
+  {failed?<p className="error" role="alert">تعذّر تحميل الطلبات. اضغطي على «تحديث» للمحاولة مرة أخرى.</p>:
    !orders?<p role="status">جارٍ تحميل الطلبات…</p>:
-   !orders.length?<p>هنا هتلاقي الطلبات اللي بتعمليها وأنتِ مسجّلة الدخول.</p>:
+   !orders.length?<div className="no-purchases">
+    <ShoppingBag size={34}/><h3>ما عندكيش طلبات على الحساب لسه</h3>
+    <p>هنا هتلاقي تفاصيل كل طلب جديد وحالة الشحن والدفع.</p>
+    <a href="/products" className="primary">تسوّقي الآن</a>
+   </div>:
    <>{orders.length===20&&<small>آخر 20 طلبًا</small>}{orders.map((order,i)=>
-    <div className="customer-order" key={order.order_number||i}>
-     <div><strong dir="ltr">{order.order_number||"—"}</strong><time>{new Date(order.created).toLocaleDateString("ar-EG-u-nu-latn")}</time></div>
-     <div><b>{states[order.status]}</b><bdi>{money(order.total)}</bdi></div>
-     <small>{methods[order.method]} · {payments[order.payment]}</small>
-    </div>)}</>}
+    <details className="customer-order" key={order.order_number||i}>
+     <summary>
+      <span><strong dir="ltr">{order.order_number||"—"}</strong><time>{new Date(order.created).toLocaleDateString("ar-EG-u-nu-latn",{timeZone:"Africa/Cairo"})}</time></span>
+      <span><b className={"order-status "+order.status}>{states[order.status]}</b><small>{payments[order.payment]}</small></span>
+      <bdi>{money(order.total)}</bdi><ChevronDown size={18}/>
+     </summary>
+     <div className="purchase-lines">
+      {order.items.map(item=><div key={item.id}><OrderProduct item={item} quantity/><bdi>{money(item.price*item.count)}</bdi></div>)}
+      <div>الشحن<span>{order.shipping?money(order.shipping):"مجاني"}</span></div>
+      {!!order.cod_fee&&<div>رسوم الدفع عند الاستلام<span>{money(order.cod_fee)}</span></div>}
+      <div>{methods[order.method]}<strong>{money(order.total)}</strong></div>
+     </div>
+    </details>)}</>}
  </section>;
 }
 
@@ -82,7 +105,12 @@ function Password({confirm=false,register}:{confirm?:boolean;register:boolean}){
  </div>;
 }
 
-export function CustomerAccount({customer,onChange,back}:{customer:Profile;onChange:(next:Profile)=>void;back?:()=>void}){
+type AccountProps={
+ customer:Profile;onChange:(next:Profile)=>void;restoring:boolean;unavailable:boolean;reload:()=>void;
+ checkout:boolean;cartCount:number;savedCount:number;showBag:()=>void;showSaved:()=>void;
+};
+
+export function CustomerAccount({customer,onChange,restoring,unavailable,reload,checkout,cartCount,savedCount,showBag,showSaved}:AccountProps){
  const [register,setRegister]=useState(false);
  const [busy,wait]=useState(false),[error,fail]=useState("");
  const [number,setNumber]=useState("");
@@ -105,36 +133,50 @@ export function CustomerAccount({customer,onChange,back}:{customer:Profile;onCha
    if(payload.action!=="logout"&&!result.customer)throw new Error("تعذّر تأكيد تسجيل الدخول.");
    onChange(result.customer);
    setNumber("");setRegister(false);
-   if(result.customer)back?.();
   }catch(err){fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.":(err as Error).message)}
   finally{wait(false)}
  }
  const alert=error&&<p className="error" role="alert">{error}</p>;
- return <div className="customer-panel pad">
-  {customer?<><div className="customer-summary">
-    <span><UserRound size={23}/></span><div><strong dir="auto">{customer.name||"حسابي"}</strong><div dir="ltr">{customer.phone}</div></div>
-    <button disabled={busy} onClick={()=>send({action:"logout"})}><LogOut size={17}/>تسجيل الخروج</button>
-   </div>{alert}
-   {back&&<button className="primary wide" onClick={back} disabled={busy}>العودة للسلة</button>}
-   <MyOrders key={customer.phone} profile={customer} onChange={onChange}/>
-  </>:<>
-   <div className="customer-tabs">
-    {[false,true].map(mode=><button key={String(mode)} aria-pressed={register===mode} disabled={busy}
-     onClick={()=>{setRegister(mode);fail("")}}>{mode?"إنشاء حساب":"تسجيل الدخول"}</button>)}
-   </div>
-   <form key={String(register)} method="post" onSubmit={submit}>
-    <fieldset disabled={busy}>
-     {register&&<label>الاسم (اختياري)<input name="name" autoComplete="name" maxLength={90}/></label>}
-     <label>رقم الموبايل<input type="tel" dir="ltr" name="phone" required autoComplete="username"
-      placeholder="01XXXXXXXXX" maxLength={24} value={number} onChange={e=>setNumber(digits(e.target.value))}/></label>
-     <Password register={register}/>
-     {register&&<Password register confirm/>}
-     {register&&<p className="customer-note">الرقم للدخول فقط. مش هنبعت كود تحقق، ومش هنربط طلبات سابقة بالحساب.</p>}
+ return <section className="wrap account-page">
+  <div className="crumbs"><a href="/">الرئيسية</a> / حسابي</div>
+  {restoring?<p role="status" className="account-loading">جارٍ تحميل حسابكِ…</p>:
+   unavailable?<div className="error" role="alert">تعذّر التحقق من الحساب. <button className="text-button" onClick={reload}>إعادة المحاولة</button></div>:
+   customer?<div className="account-dashboard">
+    <section className="customer-profile">
+     <div className="customer-summary">
+      <span><UserRound size={25}/></span>
+      <div><h1 dir="auto">{customer.name||"حسابي"}</h1><bdi dir="ltr">{customer.phone}</bdi></div>
+     </div>
+     <button onClick={showBag}><ShoppingBag size={19}/>سلة التسوق<bdi>{cartCount}</bdi></button>
+     <button onClick={showSaved}><Heart size={19}/>المفضلة<bdi>{savedCount}</bdi></button>
+     <button disabled={busy} onClick={()=>send({action:"logout"})}><LogOut size={19}/>{busy?"جارٍ الخروج…":"تسجيل الخروج"}</button>
      {alert}
-     <button className="primary wide" type="submit">{busy?"لحظة من فضلك…":register?"إنشاء حسابي":"دخول"}</button>
-    </fieldset>
-   </form>
-   {back&&<button className="text-button wide" disabled={busy} onClick={back}>العودة للسلة والشراء كضيفة</button>}
-  </>}
- </div>;
+    </section>
+    <MyOrders key={customer.phone} profile={customer} onChange={onChange}/>
+   </div>:
+   <div className="account-access">
+    <div className="customer-panel">
+     <h1>{checkout?"إتمام الطلب":"حسابي"}</h1>
+     <p className="customer-note">{checkout?"سلتكِ محفوظة. سجّلي الدخول أو أنشئي حسابًا للمتابعة إلى بيانات التوصيل.":"سجّلي الدخول لمتابعة طلباتكِ وحالة الشحن والدفع."}</p>
+     <div className="customer-tabs">
+      {[false,true].map(mode=><button key={String(mode)} aria-pressed={register===mode} disabled={busy}
+       onClick={()=>{setRegister(mode);fail("")}}>{mode?"إنشاء حساب":"تسجيل الدخول"}</button>)}
+     </div>
+     <form key={String(register)} method="post" onSubmit={submit}>
+      <fieldset disabled={busy}>
+       {register&&<label>الاسم (اختياري)<input name="name" autoComplete="name" maxLength={90}/></label>}
+       <label>رقم الموبايل<input type="tel" dir="ltr" name="phone" required autoComplete="username"
+        placeholder="01XXXXXXXXX" maxLength={24} value={number} onChange={e=>setNumber(digits(e.target.value))}/></label>
+       <Password register={register}/>
+       {register&&<Password register confirm/>}
+       {register&&<p className="customer-note">الرقم للدخول فقط. مش هنبعت كود تحقق، ومش هنربط طلبات سابقة بالحساب.</p>}
+       {alert}
+       <button className="primary wide" type="submit">{busy?"لحظة من فضلك…":register?"إنشاء حسابي":"دخول"}</button>
+      </fieldset>
+     </form>
+     {checkout&&<button className="text-button wide" disabled={busy} onClick={showBag}>مراجعة السلة</button>}
+    </div>
+    <img src="/images/feature-0.webp" alt=""/>
+   </div>}
+ </section>;
 }

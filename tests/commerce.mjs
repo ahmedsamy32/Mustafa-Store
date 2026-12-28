@@ -1,6 +1,6 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
-import {createHmac} from "node:crypto";
+import {createHash,createHmac} from "node:crypto";
 import {initial,categoryRows} from "./fixtures.mjs";
 
 // No live credentials or network calls in this suite.
@@ -19,6 +19,9 @@ const admin=await import("../app/api/admin/route.ts");
 const orders=await import("../app/api/orders/route.ts");
 const webhook=await import("../app/api/paymob/route.ts");
 const upload=await import("../app/api/upload/route.ts");
+const customer={id:crypto.randomUUID(),name:"Test",phone:"01000000000"};
+const token="b".repeat(64);
+const sessionCookie=(process.env.NODE_ENV==="production"?"__Host-mustafa-customer":"mustafa-customer-dev")+"="+token;
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
  mustafa_products:initial.products.map((p,i)=>({...p,position:100-i})),
@@ -56,6 +59,10 @@ globalThis.fetch=async(input,init)=>{
   return Response.json([{saved_revision:++cfg.revision}]);
  }
  const q=url.searchParams, table=tables[url.pathname.split("/").pop()];
+ if(table===tables.mustafa_customer_sessions&&q.get("limit")!=="0"){
+  assert.equal(q.get("token_hash"),"eq."+createHash("sha256").update(token).digest("hex"));
+  return Response.json([{mustafa_customers:customer}]);
+ }
  assert.ok(table);
  const payload=init.body&&JSON.parse(init.body);
  let selected=table.slice();
@@ -91,9 +98,9 @@ globalThis.fetch=async(input,init)=>{
  return Response.json(selected.map(row=>Object.fromEntries(keys.map(k=>[k,row[k]]))));
 };
 function make(body,owner=false,signature=''){
- return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
+ return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(body?.accountPhone?{cookie:sessionCookie}:{}),...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
 }
-const body={id:crypto.randomUUID(),revision:1,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
+const body={id:crypto.randomUUID(),revision:1,accountPhone:customer.phone,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
 assert.equal((await admin.GET(make())).status,403);
 assert.equal((await admin.POST(make({type:"settings"}))).status,403);
 const dashboard=await admin.GET(make(undefined,true));
@@ -109,6 +116,7 @@ assert.equal((await orders.POST(make(body))).status,200);
 assert.equal((await orders.POST(make(body))).status,200);
 assert.equal(tables.mustafa_orders.length,1);
 assert.equal(tables.mustafa_orders[0].order_number,"MS-1001");
+assert.equal(tables.mustafa_orders[0].customer_id,customer.id);
 assert.equal((await (await orders.POST(make(body))).json()).order_number,"MS-1001");
 assert.equal((await byId(body.id)).total,700);
 assert.equal(byId(body.id).items[0].photo,"/images/gold-0.webp");

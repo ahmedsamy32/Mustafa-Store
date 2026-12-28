@@ -4,9 +4,7 @@ import {Banknote, CreditCard, Smartphone, Clipboard, Check} from "lucide-react";
 import {delivery,governorates,hasRegions,digits,methods,mobile,phone,money,request,type CustomerProfile,type Method,type Store,type Line} from "@/lib/catalog";
 import {OrderProduct,Select,Summary} from "./ui";
 export type Receipt={id:string;order_number?:string;method:Method;total:number};
-export function Checkout({store,lines,subtotal,back,done,profile}:{profile:CustomerProfile|null;store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
- // Keep the account that supplied the form defaults, even if another tab signs in.
- const [account]=useState(profile);
+export function Checkout({store,lines,subtotal,back,done,profile}:{profile:CustomerProfile;store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
  const [method,pay]=useState<Method>("cod");
  const [id]=useState(()=>crypto.randomUUID());
  const [error,fail]=useState(""),[busy,wait]=useState(false),[copied,copy]=useState(false);
@@ -25,21 +23,27 @@ export function Checkout({store,lines,subtotal,back,done,profile}:{profile:Custo
   if(!mobile.test(customer.phone))return fail("أدخلي رقم موبايل مصري صحيح مكوّن من ١١ رقمًا.");
   wait(true);fail("");
   try{
-   const r=await request("orders",{id,customer,accountPhone:account?.phone,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
+   const r=await request("orders",{id,customer,accountPhone:profile.phone,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
    if(r.id!==id || (method==="card"&&!r.url))throw new Error("لم يتم تأكيد تسجيل الطلب.");
    if(r.url){localStorage.setItem("luna-last",r.id);window.location.assign(r.url);return}
    done({id:r.id,order_number:r.order_number,total,method});
-  }catch(err){fail((err as Error).message)}finally{wait(false)}
+  }catch(err){
+   if((err as {status?:number}).status===401){
+    window.location.assign("/account?checkout=1");
+    return;
+   }
+   fail((err as Error).message);
+  }finally{wait(false)}
  }
  if(s.ordersOpen===false||!regions.length)return <p className="pad" role="status">استقبال الطلبات متوقف مؤقتًا.</p>;
  return <form onSubmit={submit} className="checkout pad">
  <fieldset disabled={busy}><legend>بيانات التوصيل</legend>
- <label>الاسم بالكامل<input name="name" defaultValue={account?.name} required minLength={2} maxLength={90} autoComplete="name"/></label>
+ <label>الاسم بالكامل<input name="name" defaultValue={profile.name} required minLength={2} maxLength={90} autoComplete="name"/></label>
  {regional&&<label>المحافظة<Select value={region} onChange={e=>setRegion(e.target.value)} required>
   <option value="">اختاري المحافظة</option>
   {regions.map(g=><option key={g} value={g}>{g}</option>)}
  </Select></label>}
- <div className="split"><label>رقم الموبايل<input required type="tel" name="phone" defaultValue={account?.phone} autoComplete="tel" dir="ltr" placeholder="01XXXXXXXXX" maxLength={18}/></label>
+ <div className="split"><label>رقم الموبايل<input required type="tel" name="phone" defaultValue={profile.phone} autoComplete="tel" dir="ltr" placeholder="01XXXXXXXXX" maxLength={18}/></label>
  <label>{regional?"المدينة أو المركز":"المحافظة والمدينة"}<input required minLength={2} maxLength={60} name="city" autoComplete="address-level2" placeholder={regional?"مدينة نصر":"القاهرة، مدينة نصر"}/></label></div>
  <label>العنوان بالتفصيل<input name="address" required autoComplete="street-address" minLength={6} maxLength={300} placeholder="الشارع ورقم العمارة والدور والشقة"/></label>
  <label>ملاحظات الطلب (اختياري)<input name="note" maxLength={300} placeholder="المقاس أو موديل الموبايل أو أي تفاصيل إضافية"/></label>

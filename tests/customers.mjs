@@ -86,8 +86,14 @@ assert.equal((await post({...signup,phone:"123"})).status,400);
 assert.equal((await post({...signup,confirmation:"Mismatch!"})).status,400);
 assert.equal((await post({...signup,password:"short",confirmation:"short"})).status,400);
 const guestId=crypto.randomUUID();
-assert.equal((await place("",{id:guestId,customer_id:crypto.randomUUID()})).status,200);
-assert.equal(tables.mustafa_orders[0].customer_id,undefined);
+// Historical guest orders remain trackable but cannot be claimed by registering the same phone.
+tables.mustafa_orders.push({...checkout,id:guestId,order_number:"MS-1001",customer_id:null,status:"new",payment:"pending"});
+assert.equal((await orders.GET(new Request("https://shop.test/api/orders?id="+guestId))).status,200);
+for(const method of ["cod","instapay","cash","card"]){
+ assert.equal((await place("",{method,customer_id:crypto.randomUUID()})).status,401);
+}
+assert.equal((await place("__Host-mustafa-customer="+"0".repeat(64),{})).status,401);
+assert.equal(tables.mustafa_orders.length,1);
 
 const created=await post(signup);
 assert.equal(created.status,201);
@@ -110,13 +116,14 @@ assert.equal(wrong.status,401);
 assert.deepEqual(await unknown.json(),await wrong.json());
 
 const linked={accountPhone:customer.phone,customer_id:crypto.randomUUID()};
-assert.equal((await place("",linked)).status,409);
+assert.equal((await place("",linked)).status,401);
+assert.equal((await place(first,{})).status,409);
 assert.equal((await place(first,{...linked,id:guestId})).status,409);
 assert.equal((await place(first,{...linked,customer:{...checkout.customer,phone:"01200000000"}})).status,200);
 assert.equal(tables.mustafa_orders[1].customer_id,accounts[0].id);
 const history=(await get(first)).orders;
 assert.equal(history.length,1);
-assert.deepEqual(Object.keys(history[0]).sort(),["created","method","order_number","payment","status","total"]);
+assert.deepEqual(Object.keys(history[0]).sort(),["cod_fee","created","items","method","order_number","payment","shipping","status","total"]);
 const second=cookieOf(await post({...signup,phone:"01500000000"}));
 assert.notEqual(accounts[0].password_hash,accounts[1].password_hash);
 assert.deepEqual((await get(second)).orders,[]);
@@ -124,12 +131,14 @@ assert.equal((await place(second,linked)).status,409);
 const logout=await post({action:"logout"},first);
 assert.match(logout.headers.get("set-cookie"),/Max-Age=0/);
 assert.deepEqual(await get(first),{customer:null});
+assert.equal((await place(first,linked)).status,401);
 assert.ok((await get(second)).customer);
 const returning=cookieOf(await post(login));
 assert.notEqual(returning,first);
 assert.deepEqual((await get(returning)).orders,history);
 for(const session of sessions.values())session.expires=0;
 assert.deepEqual(await get(returning),{customer:null});
+assert.equal((await place(returning,linked)).status,401);
 offline=true;
 const failedSignup=await post({...signup,phone:"01200000000"});
 assert.equal(failedSignup.status,503);
@@ -139,4 +148,4 @@ assert.equal(failed.status,503);
 assert.equal(failed.headers.get("set-cookie"),null);
 assert.equal((await place(returning,linked)).status,503);
 assert.equal(tables.mustafa_orders.length,2);
-console.log("PASS customer signup/login, cookies, duplicate numbers, isolation from admin and guests, checkout, stale sessions, logout and failed writes");
+console.log("PASS customer signup/login, cookies, duplicate numbers, isolation from admin, mandatory login for all payment methods, historical guest orders, checkout, stale sessions, logout and failed writes");

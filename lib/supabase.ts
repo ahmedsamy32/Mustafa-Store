@@ -165,7 +165,7 @@ export function database(config:Config){
   const row=one(await rows("mustafa_products",query,create?"POST":"PATCH",create?{...value,position:Date.now()}:value));
   return row?productRow.parse(row):null;
  }
- async function insert(order:Order&{gateway_order?:string;customer_id?:string}){
+ async function insert(order:Order&{gateway_order?:string;customer_id:string}){
   try{
    const saved=one(await rows<{id:string;order_number:string}>("mustafa_orders",{select:"id,order_number"},"POST",order));
    if(saved?.id!==order.id)throw new DatabaseError(502,"UNCONFIRMED_INSERT");
@@ -174,7 +174,7 @@ export function database(config:Config){
    if(!(err instanceof DatabaseError)||err.code!=="23505"||order.method==="card")throw err;
    // A retry is only successful for the very same checkout, never just the same total.
    const old=one(await rows<Order&{customer_id?:string|null}>("mustafa_orders",{id:"eq."+order.id,select:orderFields+",customer_id"}));
-   if(!old||(old.customer_id??null)!==(order.customer_id??null)||old.total!==order.total||old.shipping!==order.shipping||old.method!==order.method||
+   if(!old||old.customer_id!==order.customer_id||old.total!==order.total||old.shipping!==order.shipping||old.method!==order.method||
     (old.cod_fee??0)!==(order.cod_fee??0)||old.reference!==order.reference||old.items.length!==order.items.length||
     !Object.entries(order.customer).every(([k,v])=>old.customer[k as keyof Order["customer"]]===v)||
     !order.items.every((p,i)=>p.id===old.items[i].id&&p.count===old.items[i].count&&p.price===old.items[i].price))
@@ -218,7 +218,7 @@ export function database(config:Config){
   customerSession,startSession,
   customerLogin:async(phone:string)=>one(await rows<{id:string;password_hash:string}>("mustafa_customers",{phone:"eq."+phone,select:"id,password_hash"})),
   endSession:(hash:string)=>rows("mustafa_customer_sessions",{token_hash:"eq."+hash,select:"customer_id"},"DELETE"),
-  customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"order_number,created,total,status,payment,method",order:"created.desc,id.desc",limit:"20"}),
+  customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"order_number,created,total,status,payment,method,items,shipping,cod_fee",order:"created.desc,id.desc",limit:"20"}),
   orders:(offset:number)=>rows<Order>("mustafa_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
   status:async(id:string)=>one(await rows<Status>("mustafa_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("mustafa_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),

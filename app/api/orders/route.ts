@@ -32,10 +32,16 @@ async function handlePOST(req:Request){
  if(!safe(req))return error("طلب غير مسموح.",403);
  const limited=throttle(req,"checkout");
  if(limited)return limited;
+ // Require a live customer session before reading the catalog or contacting a payment provider.
+ const account=await customerFor(req);
+ if(!account?.id)return error("سجّلي الدخول لإتمام الطلب. سلتكِ محفوظة.",401);
  const body=await readJson(req,35000);
  if(body instanceof Response)return body;
  const result=input.safeParse(body.data);
  if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
+ // The phone snapshot only detects account switches. Ownership comes from the session.
+ if(account.phone!==result.data.accountPhone)
+  return error("تغيّر الحساب. حدّثي الصفحة وراجعي بيانات التوصيل قبل إتمام الطلب.",409);
  const {id,customer,method,items,total,reference,revision}=result.data;
  const snapshot=db.readSettings();
  const [store,current]=await Promise.all([getStore(snapshot,true),snapshot]);
@@ -69,11 +75,7 @@ async function handlePOST(req:Request){
  const manual=method==="instapay"||method==="cash";
  if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
  if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
- // The session alone confers ownership. Reject a stale form if a different account signed in.
- const account=await customerFor(req);
- if(account?.phone!==result.data.accountPhone)
-  return error("تغيّرت جلسة الحساب. حدّثي الصفحة وراجعي الحساب قبل إتمام الطلب.",409);
- const order:Order&{customer_id?:string}={...(account?{customer_id:account.id}:{}),id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
+ const order:Order&{customer_id:string}={customer_id:account.id,id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
  if(method==="card"){
   if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. راجعي حالة الطلب.",409);
   try{
