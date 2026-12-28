@@ -32,6 +32,9 @@ async function upload(file:File){
 
 export default function ProductEditor({product:p,store,mode,quantity,close,done}:Props){
  const d=p.details??{},create=mode!=="edit";
+ const selected=store.categories.find(c=>c.id===p.category);
+ const [root,setRoot]=useState(selected?.parent??p.category);
+ const children=store.categories.filter(c=>c.parent===root);
  const [busy,wait]=useState(false),[issue,alert]=useState(""),[progress,report]=useState("");
  const [sale,price]=useState(String(p.price||"")),[cost,setCost]=useState(String(d.cost??""));
  const [media,update]=useState<Media[]>(()=>[p.photo,...d.gallery??[]].filter(Boolean).map(url=>({url})));
@@ -102,7 +105,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     weight:number("weight"),unit:text("unit")==="kg"?"kg":"g",length:number("length"),width:number("width"),height:number("height"),
     draft:text("status")==="draft",featured:data.has("featured"),metaTitle:text("metaTitle"),metaDescription:text("metaDescription")
    };
-   const value:Product={id:p.id,name:text("name"),category:Number(text("category")),price:Number(sale),old:number("old")??0,
+   const value:Product={id:p.id,name:text("name"),category:Number(text("child")||text("category")),price:Number(sale),old:number("old")??0,
     description:text("description"),shown:text("status")==="shown",recent:data.has("recent"),photo:photos[0],details};
    report("جارٍ حفظ المنتج…");
    const result=await request("admin",{type:"saveProduct",value,create,revision:store.revision,quantity:sum??parseNumber(qty)??null});
@@ -118,14 +121,18 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
      <h3><FileText/>المعلومات الأساسية</h3>
      <div className="editor-pair">
       <label>اسم المنتج *<input name="name" dir="auto" required minLength={2} maxLength={80} defaultValue={p.name} placeholder="مثال، سلسلة لؤلؤ"/></label>
-      <label>القسم الرئيسي *<Select name="category" required defaultValue={p.category}>
-       {store.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
+      <label>القسم الرئيسي *<Select name="category" required value={root} onChange={e=>setRoot(Number(e.target.value))}>
+       {store.categories.filter(c=>c.parent==null).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
      </div>
+     {children.length>0&&<label>القسم الفرعي<Select key={root} name="child" defaultValue={selected?.parent===root?p.category:""}>
+      <option value="">القسم الرئيسي فقط</option>
+      {children.map(c=><option key={c.id} value={c.id}>{c.name}{c.active===false?" · مخفي":""}</option>)}
+     </Select></label>}
      <details className="editor-extra" open={Boolean(d.brand||d.short||d.slug||p.description)}>
       <summary>الوصف والرابط وبيانات إضافية <ChevronDown/></summary>
       <div className="editor-pair">
        <label>الرابط المخصص (Slug)<input dir="ltr" maxLength={120} value={slug} onChange={e=>setSlug(e.target.value)} placeholder={p.id}/></label>
-       <label>القسم الفرعي<input name="subcategory" defaultValue={d.subcategory} maxLength={80} list="subcategories"/></label>
+       <label>وصف التصنيف الفرعي (اختياري)<input name="subcategory" defaultValue={d.subcategory} maxLength={80} list="subcategories"/></label>
        <datalist id="subcategories">{Array.from(new Set(store.products.map(item=>item.details?.subcategory).filter(Boolean))).map(name=><option key={name} value={name}/>)}</datalist>
        <label>الماركة<input name="brand" defaultValue={d.brand} maxLength={80}/></label>
        <label>الوسوم<input name="tags" defaultValue={d.tags?.join("، ")} placeholder="هدايا، فضة، صيف"/></label>

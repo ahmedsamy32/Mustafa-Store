@@ -17,6 +17,10 @@ const list=[
 assert.deepEqual(metrics(list,today),{fresh:1,sales:1500,waiting:4});
 for(const q of ["أَحمد","احمد عادل","#ACD50037","٠١٠٣٣٤٤٥٥٦٦","+20 1033445566"])assert.equal(searchOrders([base],q).length,1);
 assert.equal(searchOrders([base],"unknown").length,0);
+const numbered={...base,order_number:"MS-1001"};
+assert.equal(searchOrders([numbered],"#MS-١٠٠١").length,1);
+assert.equal(new URL(whatsapp(numbered,"{order} {status}")).searchParams.get("text"),"MS-1001 جديد");
+assert.ok(ordersCsv([numbered]).includes("MS-1001"));
 const link=new URL(whatsapp(base));
 assert.equal(link.pathname,"/201033445566");
 assert.match(link.searchParams.get("text"),/#ACD50037.*جديد/);

@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 import {Copy,Grid2X2,Layers3,List,PackageOpen,Pencil,Plus,Search,Star,Trash2,X} from "lucide-react";
-import {normalize,request,type Product,type Store} from "@/lib/catalog";
+import {inCategory,normalize,request,type Product,type Store} from "@/lib/catalog";
 import type {Inventory} from "@/lib/order-tools";
 import {skuOf,statuses,statusOf,stocks,stockOf} from "@/lib/products";
 import {Modal,Select} from "../ui";
@@ -22,7 +22,7 @@ export default function Products({store,inventory,busy,updated}:Props){
  const visible=products.filter(p=>{
   const d=p.details;
   const terms=[p.name,skuOf(p),names.get(p.category),d?.brand,d?.barcode,d?.subcategory,...d?.tags??[],...d?.variants?.map(v=>v.sku)??[]];
-  return (!category||p.category===Number(category))&&(!state||statusOf(p)===state)&&(!stock||stockOf(p,inventory[p.id])===stock)&&
+  return (!category||inCategory(categories,p.category,Number(category)))&&(!state||statusOf(p)===state)&&(!stock||stockOf(p,inventory[p.id])===stock)&&
    normalize(terms.join(" ")).includes(normalize(query));
  });
  const marked=visible.filter(p=>selected.includes(p.id)).map(p=>p.id);

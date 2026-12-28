@@ -39,10 +39,11 @@ export function Price({p}:{p:Product}){return <div className="price"><b>{money(p
 export function Select({children,...rest}:React.ComponentProps<"select">){
  return <span className="select"><select {...rest}>{children}</select><ChevronDown size={16}/></span>
 }
-export function Summary({subtotal,shipping}:{subtotal:number;shipping:number}){
+export function Summary({subtotal,shipping,fee=0,estimate=false}:{subtotal:number;shipping:number;fee?:number;estimate?:boolean}){
  return <div className="summary">
  <div>قيمة المنتجات <span>{money(subtotal)}</span></div>
- <div>الشحن <span>{shipping?money(shipping):"مجاني"}</span></div>
- <div>الإجمالي <b>{money(subtotal+shipping)}</b></div>
+ <div>{estimate?"الشحن الأساسي":"الشحن"} <span>{shipping?money(shipping):"مجاني"}</span></div>
+ {!!fee&&<div>رسوم الدفع عند الاستلام <span>{money(fee)}</span></div>}
+ <div>{estimate?"الإجمالي التقديري":"الإجمالي"} <b>{money(subtotal+shipping+fee)}</b></div>
  </div>
 }

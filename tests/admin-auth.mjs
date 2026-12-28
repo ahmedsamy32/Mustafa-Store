@@ -1,6 +1,6 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
-import {initial} from "./fixtures.mjs";
+import {initial,categoryRows} from "./fixtures.mjs";
 
 process.env.NODE_ENV="production";
 const ownerId=crypto.randomUUID(), otherId=crypto.randomUUID();
@@ -55,9 +55,9 @@ globalThis.fetch=async(input,init)=>{
   return new Response(null,{status:204});
  }
  reads++;
- if(url.pathname==="/rest/v1/luna_settings")return Response.json([{data:initial.settings,revision:1}]);
- if(url.pathname==="/rest/v1/luna_products")return Response.json(url.searchParams.get("offset")==="0"?initial.products:[]);
- if(url.pathname==="/rest/v1/luna_orders")return Response.json([]);
+ if(url.pathname==="/rest/v1/mustafa_settings")return Response.json([{data:initial.settings,revision:1,mustafa_categories:categoryRows(initial.settings)}]);
+ if(url.pathname==="/rest/v1/mustafa_products")return Response.json(url.searchParams.get("offset")==="0"?initial.products:[]);
+ if(url.pathname==="/rest/v1/mustafa_orders")return Response.json([]);
  throw Error("Unexpected request");
 };
 const make=(body,cookie="",source=origin)=>new Request(origin+"/api/admin",{

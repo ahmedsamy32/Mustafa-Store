@@ -1,33 +1,45 @@
 import {z} from "zod";
 import {sellable,type Details} from "./products.ts";
+import {visibleCategories} from "./catalog.ts";
 import type {Category,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
-type Table="rpc/mustafa_write_catalog"|"luna_settings"|"luna_products"|"luna_orders";
+type Table="rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
 type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
-const statusFields="id,method,status,payment,total";
-const orderFields=statusFields+",created,customer,items,shipping,reference";
+const statusFields="id,order_number,method,status,payment,total";
+const orderFields=statusFields+",created,customer,items,shipping,cod_fee,reference";
 const settingsSchema=z.object({
  name:z.string(),shipping:z.number().int().nonnegative(),cash:z.string(),whatsapp:z.string(),
- instapay:z.string(),cards:z.boolean()
+ instapay:z.string(),cards:z.boolean(),shippingRates:z.record(z.number().int().nonnegative()).optional(),
+ codFee:z.number().int().nonnegative().optional()
 });
-// Only used for stores created before categories were persisted.
-const originalCategories=["حُلي","شنط","ساعات","نظارات","إكسسوارات الشعر","إكسسوارات الموبايل"].map((name,id)=>({id,name}));
 const categoryId=z.number().int().nonnegative().max(2147483647);
-const categoryList=z.array(z.object({id:categoryId,name:z.string().trim().min(1).max(48)}))
+const categoryList=z.array(z.object({id:categoryId,name:z.string().trim().min(1).max(48),
+ slug:z.string().optional(),sort:z.number().int().optional(),parent:categoryId.optional(),active:z.boolean().optional()}))
  .refine(items=>new Set(items.map(c=>c.id)).size===items.length);
+const categoryRows=z.array(z.object({id:z.string(),legacy_id:categoryId,name:z.string(),slug:z.string(),
+ parent_id:z.string().nullable(),sort_order:z.number().int(),is_active:z.boolean()}));
+function linkedCategories(value:unknown){
+ const rows=categoryRows.parse(value);
+ const ids=new Map(rows.map(c=>[c.id,c.legacy_id]));
+ return rows.map(c=>{
+  const parent=c.parent_id===null?undefined:ids.get(c.parent_id);
+  if(c.parent_id!==null&&parent===undefined)throw new DatabaseError(502,"INVALID_CATEGORY_PARENT");
+  return {id:c.legacy_id,name:c.name,slug:c.slug,sort:c.sort_order,active:c.is_active,parent};
+ });
+}
 const inventorySchema=z.record(z.number().int().nonnegative().max(9999999));
 const settingsRow=z.object({
  revision:z.number().int().positive(),
- data:settingsSchema.extend({checkoutRevision:z.number().int().positive().optional(),inventory:inventorySchema.optional(),categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
+ data:settingsSchema.extend({whatsappTemplate:z.string().optional(),checkoutRevision:z.number().int().positive().optional(),inventory:inventorySchema.optional(),categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
 });
-function unpack(record:unknown){
+function unpack(record:unknown,entries:Category[]){
  const {data,revision}=settingsRow.parse(record);
- const categories=data.categories??originalCategories;
- const nextCategoryId=categories.reduce((next,c)=>Math.max(next,c.id+1),data.nextCategoryId??originalCategories.length);
- // Preserve other JSON fields on writes, but only expose the public projection.
- return {data,revision,nextCategoryId,publicData:{settings:settingsSchema.parse(data),categories,revision}};
+ const categories=categoryList.parse(entries).sort((a,b)=>(a.sort??a.id)-(b.sort??b.id)||a.id-b.id);
+ const nextCategoryId=categories.reduce((next,c)=>Math.max(next,c.id+1),data.nextCategoryId??0);
+ const settings={...settingsSchema.parse(data),whatsappTemplate:data.whatsappTemplate};
+ return {data,revision,nextCategoryId,publicData:{settings,categories,revision}};
 }
 const productRow=z.object({
  details:z.custom<Details>(v=>!!v&&typeof v==="object"&&!Array.isArray(v)).optional(),
@@ -84,20 +96,27 @@ export function database(config:Config){
   const all:Product[]=[];
   // Continue until empty even if the project sets a lower response row cap.
   for(;;){
-   const batch=await rows<Product>("luna_products",{select:productFields,order:"position.desc,id.desc",limit:"500",offset:String(all.length)});
+   const batch=await rows<Product>("mustafa_products",{select:productFields,order:"position.desc,id.desc",limit:"500",offset:String(all.length)});
    if(!batch.length)return all;
    all.push(...batch.map(p=>productRow.parse(p)));
   }
  }
  async function readSettings(){
-  return unpack(one(await rows("luna_settings",{id:"eq.1",select:"revision,data"})));
+  // Join on settings_id so the revision and the category tree share a snapshot.
+  const row=one(await rows<{mustafa_categories:unknown}>("mustafa_settings",{id:"eq.1",
+   select:"revision,data,mustafa_categories(id,legacy_id,name,slug,parent_id,sort_order,is_active)"}));
+  if(!row)throw new DatabaseError(502,"MISSING_SETTINGS");
+  return unpack(row,linkedCategories(row.mustafa_categories));
  }
  async function store(currentSettings=readSettings(),admin=false){
   const [current,all]=await Promise.all([currentSettings,allProducts()]);
-  const items=all.filter(p=>!p.details?.archived);
+  const categories=admin?current.publicData.categories:visibleCategories(current.publicData.categories);
+  const allowed=new Set(categories.map(c=>c.id));
+  const items=all.filter(p=>!p.details?.archived&&(admin||allowed.has(p.category)));
   // Older orders have no snapshot. Keep archived photos available to the owner only.
   const photos=admin?{orderPhotos:Object.fromEntries(all.map(p=>[p.id,p.photo]))}:{};
-  return {...current.publicData,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
+  const settings=admin?current.publicData.settings:settingsSchema.parse(current.data);
+  return {categories,settings,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
  }
  async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;
@@ -105,9 +124,9 @@ export function database(config:Config){
   // A private stock count must not invalidate a customer's open checkout.
   if("inventory" in changes)next.checkoutRevision=data.checkoutRevision??revision;
   else delete next.checkoutRevision;
-  const row=one(await rows("luna_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
+  const row=one(await rows("mustafa_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
    "PATCH",{data:next,revision:revision+1}));
-  return row?unpack(row).publicData:null;
+  return row?unpack(row,"categories" in changes?changes.categories:current.publicData.categories).publicData:null;
  }
  async function categoryInUse(id:number){
   // Include hidden products as well.
@@ -116,36 +135,36 @@ export function database(config:Config){
  async function product(value:Product,create:boolean){
   const query:Query={select:productFields};
   if(!create)query.id="eq."+value.id;
-  const row=one(await rows("luna_products",query,create?"POST":"PATCH",create?{...value,position:Date.now()}:value));
+  const row=one(await rows("mustafa_products",query,create?"POST":"PATCH",create?{...value,position:Date.now()}:value));
   return row?productRow.parse(row):null;
  }
  async function insert(order:Order&{gateway_order?:string}){
   try{
-   const saved=one(await rows<{id:string}>("luna_orders",{select:"id"},"POST",order));
+   const saved=one(await rows<{id:string;order_number:string}>("mustafa_orders",{select:"id,order_number"},"POST",order));
    if(saved?.id!==order.id)throw new DatabaseError(502,"UNCONFIRMED_INSERT");
    return saved;
   }catch(err){
    if(!(err instanceof DatabaseError)||err.code!=="23505"||order.method==="card")throw err;
    // A retry is only successful for the very same checkout, never just the same total.
-   const old=one(await rows<Order>("luna_orders",{id:"eq."+order.id,select:orderFields}));
+   const old=one(await rows<Order>("mustafa_orders",{id:"eq."+order.id,select:orderFields}));
    if(!old||old.total!==order.total||old.shipping!==order.shipping||old.method!==order.method||
-    old.reference!==order.reference||old.items.length!==order.items.length||
+    (old.cod_fee??0)!==(order.cod_fee??0)||old.reference!==order.reference||old.items.length!==order.items.length||
     !Object.entries(order.customer).every(([k,v])=>old.customer[k as keyof Order["customer"]]===v)||
     !order.items.every((p,i)=>p.id===old.items[i].id&&p.count===old.items[i].count&&p.price===old.items[i].price))
     throw err;
-   return {id:old.id};
+   return {id:old.id,order_number:old.order_number};
   }
  }
  async function update(id:string,status:Order["status"],previous:Order["payment"],markPaid:boolean){
   const query:Query={id:"eq."+id,payment:"eq."+previous,select:orderFields};
   if(markPaid)query.method="neq.card";
-  return one(await rows<Order>("luna_orders",query,"PATCH",markPaid?{status,payment:"paid"}:{status}));
+  return one(await rows<Order>("mustafa_orders",query,"PATCH",markPaid?{status,payment:"paid"}:{status}));
  }
  async function setPayment(gateway:string,transaction:string,payment:"paid"|"failed"|"reversed"){
   const query:Query={method:"eq.card",gateway_order:"eq."+gateway,select:"id"};
   if(payment==="reversed")query.gateway_txn="eq."+transaction;
   else query.payment=payment==="paid"?"in.(pending,failed)":"eq.pending";
-  return one(await rows("luna_orders",query,"PATCH",payment==="paid"?{payment,gateway_txn:transaction}:{payment}));
+  return one(await rows("mustafa_orders",query,"PATCH",payment==="paid"?{payment,gateway_txn:transaction}:{payment}));
  }
  async function writeCatalog(expected:number,operation:"create"|"edit"|"show"|"hide"|"archive",payload:object){
   const saved=one(await rows<{saved_revision:number}>("rpc/mustafa_write_catalog",{},"POST",{expected,operation,payload}));
@@ -154,13 +173,13 @@ export function database(config:Config){
   return true;
  }
  return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
-  orders:(offset:number)=>rows<Order>("luna_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
-  status:async(id:string)=>one(await rows<Status>("luna_orders",{id:"eq."+id,select:statusFields})),
-  payment:async(gateway:string)=>one(await rows<CardRow>("luna_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
+  orders:(offset:number)=>rows<Order>("mustafa_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
+  status:async(id:string)=>one(await rows<Status>("mustafa_orders",{id:"eq."+id,select:statusFields})),
+  payment:async(gateway:string)=>one(await rows<CardRow>("mustafa_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
   check:async()=>{
    const data=await store();
-   await rows("luna_orders",{select:orderFields+",gateway_order,gateway_txn",limit:"0"});
-   return {products:data.products.length,revision:data.revision};
+   await rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn",limit:"0"});
+   return {products:data.products.length,categories:data.categories.length,revision:data.revision};
   }
  };
 }

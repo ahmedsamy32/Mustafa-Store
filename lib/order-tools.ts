@@ -27,19 +27,22 @@ export function searchOrders(orders:Order[],query:string){
  const text=normalize(digits(query)).replace(/^#\s*/,"").replace(/\s+/g," ");
  if(!text)return orders;
  const tel=/^[+\d\s()-]+$/.test(text)?phone(text):"";
- return orders.filter(o=>o.id.toLowerCase().includes(text)||
+ return orders.filter(o=>o.id.toLowerCase().includes(text)||o.order_number?.toLowerCase().includes(text)||
   normalize(digits(o.customer.name)).replace(/\s+/g," ").includes(text)||
   (tel&&phone(o.customer.phone).includes(tel)));
 }
 
-export function whatsapp(order:Order){
+export const destination=(o:Order)=>[o.customer.region,o.customer.city].filter(Boolean).join("، ");
+export function whatsapp(order:Order,template?:string){
  const target=phone(order.customer.phone);
  if(!/^01[0125]\d{8}$/.test(target))return null;
- const message="أهلًا "+order.customer.name+"، حالة طلبك رقم #"+numberOf(order.id)+" حاليًا «"+orderLabels[order.status]+"».";
+ const fields:Record<string,string>={name:order.customer.name,order:numberOf(order.id,order.order_number),status:orderLabels[order.status]};
+ const message=(template?.trim()||"أهلًا {name}، حالة طلبك رقم #{order} حاليًا «{status}».")
+  .replace(/\{(name|order|status)\}/g,(_,field:string)=>fields[field]);
  return "https://wa.me/2"+target+"?text="+encodeURIComponent(message);
 }
 
-export const contactText=(o:Order)=>[o.customer.name,o.customer.phone,o.customer.city+"، "+o.customer.address].join("\n");
+export const contactText=(o:Order)=>[o.customer.name,o.customer.phone,destination(o)+"، "+o.customer.address].join("\n");
 
 function csvCell(value:string|number){
  const raw=String(value??"");
@@ -48,11 +51,11 @@ function csvCell(value:string|number){
  return '"'+text.replaceAll('"','""')+'"';
 }
 export function ordersCsv(orders:Order[]){
- const rows:(string|number)[][]=[["رقم الطلب","التاريخ","الوقت بتوقيت القاهرة","الاسم","الهاتف","المحافظة والمدينة","العنوان","البريد الإلكتروني","ملاحظات","المنتجات والكميات","الشحن","الإجمالي بالجنيه","حالة الطلب","طريقة الدفع","حالة الدفع","مرجع الدفع","معرّف الطلب"]];
+ const rows:(string|number)[][]=[["رقم الطلب","التاريخ","الوقت بتوقيت القاهرة","الاسم","الهاتف","المحافظة والمدينة","العنوان","البريد الإلكتروني","ملاحظات","المنتجات والكميات","الشحن","رسوم الدفع عند الاستلام","الإجمالي بالجنيه","حالة الطلب","طريقة الدفع","حالة الدفع","مرجع الدفع","معرّف الطلب"]];
  for(const o of orders){
   const c=o.customer;
-  rows.push([numberOf(o.id),dateOf(o.created),timeOf(o.created),c.name,c.phone,c.city,c.address,c.email,c.note,
-   o.items.map(i=>i.name+" × "+i.count+" ("+i.price+")").join(" | "),o.shipping,o.total,orderLabels[o.status],methods[o.method],payments[o.payment],o.reference,o.id]);
+  rows.push([numberOf(o.id,o.order_number),dateOf(o.created),timeOf(o.created),c.name,c.phone,destination(o),c.address,c.email,c.note,
+   o.items.map(i=>i.name+" × "+i.count+" ("+i.price+")").join(" | "),o.shipping,o.cod_fee??0,o.total,orderLabels[o.status],methods[o.method],payments[o.payment],o.reference,o.id]);
  }
  return "\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")+"\r\n";
 }

@@ -3,7 +3,7 @@ import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
-import {mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
+import {delivery,governorates,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
@@ -11,7 +11,7 @@ const input=z.object({
  id:z.string().uuid(),revision:z.number().int().nonnegative(),
  customer:z.object({
   name:z.string().trim().min(2).max(90),phone:z.string().transform(phone).refine(n=>mobile.test(n)),
-  address:z.string().trim().min(6).max(300),city:z.string().trim().min(2).max(60),
+  address:z.string().trim().min(6).max(300),city:z.string().trim().min(2).max(60),region:z.enum(governorates).optional(),
   note:z.string().trim().max(300),email:z.string().trim().max(150)
  }),
  method:z.enum(["cod","instapay","cash","card"]),reference:z.string().trim().transform(digits).pipe(z.string().max(75)),
@@ -40,12 +40,15 @@ async function handlePOST(req:Request){
  const {settings}=store;
  const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
  if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
+ if(Object.keys(settings.shippingRates??{}).length&&!customer.region)return error("اختاري محافظة التوصيل.");
+ const {shipping,fee}=delivery(settings,method,customer.region??"");
+ const categories=new Set(visibleCategories(store.categories).map(c=>c.id));
  const lines:Line[]=[];
  const totals=new Map<string,number>();
  for(const l of items){
   const [base,option]=l.id.split("~");
   const p=store.products.find(x=>x.id===base&&x.shown);
-  if(!p)return changed();
+  if(!p||!categories.has(p.category))return changed();
   const variants=p.details?.variants??[];
   const v=variants.find(v=>v.id===option);
   if((variants.length||option)&&!v)return changed();
@@ -57,21 +60,20 @@ async function handlePOST(req:Request){
   if(!p.details?.backorder&&((limit!=null&&count>limit)||(v?.quantity!=null&&l.count>v.quantity)))return changed();
   lines.push({id:item.id,count:l.count,price:item.price,name:item.name,photo:p.photo});
  }
- if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+settings.shipping)return changed();
+ if(total!==lines.reduce((s,p)=>s+p.price*p.count,0)+shipping+fee)return changed();
  const manual=method==="instapay"||method==="cash";
  if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
  if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
- const order:Order={id,created:Date.now(),customer,items:lines,shipping:settings.shipping,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
+ const order:Order={id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
  if(method==="card"){
   if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. راجعي حالة الطلب.",409);
   try{
    const {gateway,url}=await startPayment(order);
-   await db.insert({...order,gateway_order:gateway});
-   return json({id,url});
+   const saved=await db.insert({...order,gateway_order:gateway});
+   return json({...saved,url});
   }catch{return error("تعذّر بدء الدفع بالبطاقة. حاولي لاحقًا أو اختاري الدفع عند الاستلام.",502)}
  }
- await db.insert(order);
- return json({id});
+ return json(await db.insert(order));
 }
 
 export const GET=withDatabase(handleGET);

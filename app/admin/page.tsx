@@ -2,7 +2,7 @@
 import {useState,useEffect} from "react";
 import {Package,ShoppingBag,Settings2,LayoutGrid,Trash2,Plus,RefreshCw,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand,Modal,Select} from "../ui";
-import {storeName,request,categoryPath,type Category,numberOf,type Order,type Store} from "@/lib/catalog";
+import {governorates,storeName,request,categoryPath,type Category,numberOf,type Order,type Store} from "@/lib/catalog";
 import {Overview} from "./Overview";
 import {Orders} from "./Orders";
 import type {Inventory} from "@/lib/order-tools";
@@ -25,10 +25,12 @@ function Categories({store,disabled,done}:{store:Store;disabled:boolean;done:(re
  async function submit(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
   if(pending||!action)return;
-  const name=new FormData(event.currentTarget).get("name");
+  const data=new FormData(event.currentTarget);
+  const fields={name:data.get("name"),slug:data.get("slug"),sort:Number(data.get("sort")),
+   active:data.has("active"),parent:data.get("parent")?Number(data.get("parent")):null};
   setIssue("");setPending(true);
   try{
-   const result=await request("admin",deleting?{type:"deleteCategory",id:category!.id,revision}:{type:"category",id:category?.id,name,revision});
+   const result=await request("admin",deleting?{type:"deleteCategory",id:category!.id,revision}:{type:"category",id:category?.id,...fields,revision});
    done({categories:result.categories,revision:result.revision},deleting?"تم حذف القسم.":category?"تم تعديل القسم.":"تمت إضافة القسم.");
    setAction(null);
   }catch(err){setIssue((err as Error).message)}finally{setPending(false)}
@@ -41,17 +43,31 @@ function Categories({store,disabled,done}:{store:Store;disabled:boolean;done:(re
   {!categories.length&&<p className="empty">أضف أول قسم لتبدأ بإضافة المنتجات.</p>}
   {categories.map(c=>{
    const count=counts.get(c.id)??0;
+   const hasChildren=categories.some(child=>child.parent===c.id);
+   const parent=categories.find(parent=>parent.id===c.parent);
    return <div className="row" key={c.id}>
-    <div className="row-info"><a href={categoryPath(c.id)} target="_blank" rel="noreferrer">{c.name}</a><small>عدد المنتجات {count}</small></div>
+    <div className="row-info">
+     {c.active===false?<strong>{c.name} · مخفي</strong>:<a href={categoryPath(c.id,c.slug)} target="_blank" rel="noreferrer">{c.name}</a>}
+     <small>{parent&&parent.name+" / "}عدد المنتجات {count} · الترتيب {c.sort??c.id}</small>
+    </div>
     <button className="icon" disabled={disabled} aria-label={"تعديل "+c.name} onClick={()=>change({type:"edit",category:c})}><Pencil size={19}/></button>
-    <button className="icon" disabled={disabled||count>0} title={count?"انقل منتجات القسم أولًا":"حذف القسم"} aria-label={"حذف "+c.name} onClick={()=>change({type:"delete",category:c})}><Trash2 size={19}/></button>
+    <button className="icon" disabled={disabled||count>0||hasChildren} title={hasChildren?"انقل الأقسام الفرعية أولاً":count?"انقل منتجات القسم أولًا":"حذف القسم"} aria-label={"حذف "+c.name} onClick={()=>change({type:"delete",category:c})}><Trash2 size={19}/></button>
    </div>
   })}
   {action&&<Modal size="center" title={deleting?"حذف القسم":category?"تعديل القسم":"إضافة قسم"} close={()=>change(null)}>
    <form className="pad" onSubmit={submit}><fieldset disabled={pending}>
     {deleting?<p>هل تريد حذف قسم «{category?.name}»؟ ستختفي صفحته وروابطه من المتجر.</p>:<>
      <label>اسم القسم<input name="name" dir="auto" required maxLength={48} defaultValue={category?.name}/></label>
-     <p className="muted">{category?"تغيير الاسم يحافظ على رابط القسم ومنتجاته.":"سيظهر القسم في المتجر فور حفظه، وتُستخدم صورة أول منتج معروض كغلاف له."}</p>
+     <label>الرابط المخصص (Slug)<input name="slug" dir="auto" maxLength={96} defaultValue={category?.slug} placeholder="اتركه فارغًا للرابط الرقمي"/></label>
+     <div className="split">
+      <label>القسم الرئيسي<Select name="parent" defaultValue={category?.parent??""} disabled={!!category&&categories.some(c=>c.parent===category.id)}>
+       <option value="">قسم مستقل</option>
+       {categories.filter(c=>c.parent==null&&c.id!==category?.id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+      </Select></label>
+      <label>ترتيب الظهور<input name="sort" type="number" min={0} max={999999} defaultValue={category?.sort??(Math.max(-1,...categories.map(c=>c.sort??c.id))+1)} required/></label>
+     </div>
+     <label className="checklabel"><input type="checkbox" name="active" defaultChecked={category?.active!==false}/>إظهار القسم في المتجر</label>
+     <p className="muted">إخفاء القسم يخفي منتجاته وأقسامه الفرعية. يمكنك إعادة إظهار كل قسم فرعي من إعداداته.</p>
     </>}
     {issue&&<p className="error" role="alert">{issue}</p>}
     <div className="pair"><button className="primary">{pending?"جارٍ الحفظ…":deleting?"تأكيد الحذف":"حفظ القسم"}</button><button type="button" className="text-button" onClick={()=>change(null)}>إلغاء</button></div>
@@ -141,7 +157,11 @@ export default function Admin(){
  async function save(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();if(!store)return;
   const data=new FormData(e.currentTarget);
-  const value={name:data.get("name"),whatsapp:data.get("whatsapp"),shipping:Number(data.get("shipping")),instapay:data.get("instapay"),cash:data.get("cash"),cards:data.has("cards")};
+  const shippingRates=Object.fromEntries(governorates.flatMap((region,i)=>{
+   const rate=data.get("rate-"+i);
+   return rate===""||rate===null?[]:[[region,Number(rate)]];
+  }));
+  const value={shippingRates,codFee:Number(data.get("codFee")),whatsappTemplate:data.get("whatsappTemplate"),name:data.get("name"),whatsapp:data.get("whatsapp"),shipping:Number(data.get("shipping")),instapay:data.get("instapay"),cash:data.get("cash"),cards:data.has("cards")};
   wait(true);fail("");notify("");
   try{const updated=await request("admin",{type:"settings",value,revision});load({...store,...updated});notify("تم حفظ إعدادات المتجر.")}catch(e){fail((e as Error).message)}finally{wait(false)}
  }
@@ -153,8 +173,8 @@ export default function Admin(){
  }}/>
  <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}
- {tab===0&&<Orders orders={orders} photos={store.orderPhotos} store={s.name} change={order=>{
-  list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id));
+ {tab===0&&<Orders orders={orders} photos={store.orderPhotos} template={s.whatsappTemplate} store={s.name} change={order=>{
+  list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id,order.order_number));
  }}/>}
  {tab===1&&<Products store={store} inventory={inventory} busy={busy} updated={(result,message)=>{
   load(result.store);setInventory(result.inventory);fail("");notify(message);
@@ -165,6 +185,15 @@ export default function Admin(){
  <label>الاسم الظاهر في المتجر<input name="name" dir="auto" defaultValue={s.name} maxLength={36} required/></label>
  <div className="split"><label>واتساب للتواصل<input type="tel" dir="ltr" name="whatsapp" defaultValue={s.whatsapp} placeholder="01XXXXXXXXX"/></label>
  <label>شحن الطلب بالجنيه<input name="shipping" type="number" required min={0} max={5000} defaultValue={s.shipping}/></label></div>
+ <details className="shipping-rates"><summary>أسعار الشحن حسب المحافظة</summary>
+  <p className="muted">اترك السعر فارغًا لتطبيق الشحن الأساسي. اكتب صفرًا للشحن المجاني.</p>
+  <div className="rate-fields">{governorates.map((region,i)=><label key={region}>{region}<input type="number" name={"rate-"+i} defaultValue={s.shippingRates?.[region]} min={0} max={5000} placeholder="السعر الأساسي"/></label>)}</div>
+ </details>
+ <div className="split">
+  <label>رسوم الدفع عند الاستلام بالجنيه<input name="codFee" type="number" min={0} max={5000} defaultValue={s.codFee??0}/></label>
+  <label>قالب رسالة واتساب<textarea name="whatsappTemplate" rows={3} maxLength={600} defaultValue={s.whatsappTemplate} placeholder="اتركه فارغًا للرسالة الافتراضية"/></label>
+ </div>
+ <p className="muted">يمكنك استخدام <bdi dir="ltr">{"{name}"}</bdi> للاسم و<bdi dir="ltr">{"{order}"}</bdi> لرقم الطلب و<bdi dir="ltr">{"{status}"}</bdi> للحالة.</p>
  <h3>الدفع والتحويلات</h3><p className="muted">الدفع عند الاستلام متاح دائمًا. اترك أي حقل فارغًا لإخفاء وسيلة التحويل. بيانات الاستلام هتظهر للعملاء، واحتساب المبلغ كمدفوع بيتم بعد مراجعتك.</p>
  <div className="split"><label>إنستا باي<input dir="ltr" name="instapay" placeholder="name@instapay" defaultValue={s.instapay}/></label><label>فودافون كاش<input type="tel" dir="ltr" name="cash" placeholder="01XXXXXXXXX" defaultValue={s.cash}/></label></div>
  <label className="checklabel"><input type="checkbox" name="cards" defaultChecked={s.cards&&store.cardReady} disabled={!store.cardReady}/>قبول البطاقات من خلال Paymob</label>

@@ -19,3 +19,8 @@ const list=[
  ["gold-8","إسورة لينك",0,310,390,"إسورة بحلقات كبيرة متشابكة وقفل جانبي باللون الذهبي."]
 ];
 export const initial={settings:{name:"LUNA",shipping:60,whatsapp:"",instapay:"",cash:"",cards:false},products:list.map(([id,name,category,price,old,description],i)=>({id,name,description,price,old,category,photo:"/images/"+id+".webp",recent:i<8,shown:true})),revision:1,cardReady:false,owner:false};
+export function categoryRows(data){
+ const categories=data.categories??["حُلي","شنط","ساعات","نظارات","إكسسوارات الشعر","إكسسوارات الموبايل"].map((name,id)=>({name,id}));
+ return categories.map(c=>({id:"category-"+c.id,legacy_id:c.id,name:c.name,slug:c.slug??String(c.id),
+  parent_id:c.parent==null?null:"category-"+c.parent,sort_order:c.sort??c.id,is_active:c.active!==false}));
+}

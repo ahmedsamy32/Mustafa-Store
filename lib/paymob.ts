@@ -9,7 +9,7 @@ export async function startPayment(order:Order){
   headers:{"Content-Type":"application/json",Authorization:"Token "+env.PAYMOB_SECRET_KEY},
   body:JSON.stringify({amount:order.total*100,currency:"EGP",payment_methods:[Number(env.PAYMOB_INTEGRATION_ID)],
    special_reference:order.id,expiration:1800,
-   billing_data:{first_name:first,last_name:rest.join(" ")||first,email:c.email,phone_number:"+2"+c.phone,street:c.address,city:c.city,state:c.city,country:"EG",building:"NA",apartment:"NA",floor:"NA"},
+   billing_data:{first_name:first,last_name:rest.join(" ")||first,email:c.email,phone_number:"+2"+c.phone,street:c.address,city:c.city,state:c.region||c.city,country:"EG",building:"NA",apartment:"NA",floor:"NA"},
    notification_url:env.STORE_PUBLIC_URL+"/api/paymob",redirection_url:env.STORE_PUBLIC_URL+"/?receipt="+order.id
   })
  });

@@ -1,7 +1,7 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
-import {initial} from "./fixtures.mjs";
+import {initial,categoryRows} from "./fixtures.mjs";
 
 // No live credentials or network calls in this suite.
 const mocked={STORE_TRUSTED_GATEWAY:"true",STORE_OWNER_EMAIL:"owner@example.test",SUPABASE_URL:"https://shop.test",SUPABASE_SECRET_KEY:"sb_secret_test"};
@@ -20,11 +20,11 @@ const orders=await import("../app/api/orders/route.ts");
 const webhook=await import("../app/api/paymob/route.ts");
 const upload=await import("../app/api/upload/route.ts");
 const tables={
- luna_settings:[{id:1,revision:1,data:initial.settings}],
- luna_products:initial.products.map((p,i)=>({...p,position:100-i})),
- luna_orders:[]
+ mustafa_settings:[{id:1,revision:1,data:initial.settings}],
+ mustafa_products:initial.products.map((p,i)=>({...p,position:100-i})),
+ mustafa_orders:[]
 };
-const state=initial, byId=id=>tables.luna_orders.find(o=>o.id===id);
+const state=initial, byId=id=>tables.mustafa_orders.find(o=>o.id===id);
 let failure="";
 globalThis.fetch=async(input,init)=>{
  const url=new URL(input);
@@ -40,15 +40,15 @@ globalThis.fetch=async(input,init)=>{
  assert.equal(init.redirect,"manual");
  if(url.pathname==="/rest/v1/rpc/mustafa_write_catalog"){
   const {expected,operation,payload}=JSON.parse(init.body);
-  const cfg=tables.luna_settings[0],inventory=cfg.data.inventory??={};
+  const cfg=tables.mustafa_settings[0],inventory=cfg.data.inventory??={};
   if(expected!==cfg.revision)return Response.json([]);
   if(operation==="create"||operation==="edit"){
    const p=payload.product;
-   if(operation==="create")tables.luna_products.push(p);
-   else Object.assign(tables.luna_products.find(item=>item.id===p.id),p);
+   if(operation==="create")tables.mustafa_products.push(p);
+   else Object.assign(tables.mustafa_products.find(item=>item.id===p.id),p);
    if(payload.quantity==null)delete inventory[p.id];else inventory[p.id]=payload.quantity;
   }else for(const id of payload.ids){
-   const p=tables.luna_products.find(item=>item.id===id);
+   const p=tables.mustafa_products.find(item=>item.id===id);
    p.shown=operation==="show";p.details={...p.details,draft:false,archived:operation==="archive"};
    if(operation==="archive")delete inventory[id];
   }
@@ -72,6 +72,7 @@ globalThis.fetch=async(input,init)=>{
   if(failure==="empty")return Response.json([]);
   if(init.method==="POST"){
    if(table.some(r=>r.id===payload.id))return Response.json({code:"23505"},{status:409});
+   if(table===tables.mustafa_orders)payload.order_number="MS-"+(1001+table.length);
    table.push(payload);
    selected=[payload];
   }else{
@@ -84,6 +85,8 @@ globalThis.fetch=async(input,init)=>{
   selected.sort((a,b)=>b[key]-a[key]);
  }
  selected=selected.slice(Number(q.get("offset")||0)).slice(0,Number(q.get("limit")??1000));
+ if(table===tables.mustafa_settings&&q.get("select").includes("mustafa_categories("))
+  return Response.json(selected.map(s=>({...s,mustafa_categories:categoryRows(s.data)})));
  const keys=q.get("select").split(",");
  return Response.json(selected.map(row=>Object.fromEntries(keys.map(k=>[k,row[k]]))));
 };
@@ -97,14 +100,16 @@ const dashboard=await admin.GET(make(undefined,true));
 assert.equal(dashboard.status,200);
 assert.equal((await dashboard.json()).store.settings.name,"Mustafa-Store");
 assert.equal((await (await shop.GET(make())).json()).settings.name,"Mustafa-Store");
-assert.equal(tables.luna_settings[0].data.name,"LUNA");
+assert.equal(tables.mustafa_settings[0].data.name,"LUNA");
 assert.equal((await (await shop.GET(make())).json()).products.length,18);
 assert.equal((await orders.POST(make({...body,total:1}))).status,409);
 assert.equal((await orders.POST(make({...body,method:"card"}))).status,400);
 assert.equal((await orders.POST(make({...body,method:"cash",reference:"12345"}))).status,400);
 assert.equal((await orders.POST(make(body))).status,200);
 assert.equal((await orders.POST(make(body))).status,200);
-assert.equal(tables.luna_orders.length,1);
+assert.equal(tables.mustafa_orders.length,1);
+assert.equal(tables.mustafa_orders[0].order_number,"MS-1001");
+assert.equal((await (await orders.POST(make(body))).json()).order_number,"MS-1001");
 assert.equal((await byId(body.id)).total,700);
 assert.equal(byId(body.id).items[0].photo,"/images/gold-0.webp");
 assert.equal((await byId(body.id)).customer.phone,"01000000000");
@@ -136,7 +141,7 @@ assert.equal((await webhook.POST(make(payload,false,"?hmac="+digest))).status,20
 assert.equal((await byId(card.id)).payment,"paid");
 const receipt=await (await orders.GET(new Request("https://shop.test/api/orders?id="+card.id))).json();
 assert.equal(receipt.payment,"paid");
-assert.deepEqual(Object.keys(receipt).sort(),["id","method","payment","status","total"]);
+assert.deepEqual(Object.keys(receipt).sort(),["id","method","order_number","payment","status","total"]);
 assert.equal((await admin.POST(make({type:"order",id:card.id,status:"confirmed",paid:false},true))).status,200);
 const another={...body,id:crypto.randomUUID(),revision:3};
 const duplicates=await Promise.all([orders.POST(make(another)),orders.POST(make(another))]);
@@ -150,14 +155,14 @@ assert.equal((await admin.POST(make({type:"product",create:false,value:{...varia
 assert.equal((await (await shop.GET(make())).json()).products[0].name,variant.name);
 
 assert.equal((await admin.POST(make({type:"product",create:true,value:variant},true))).status,409);
-assert.equal(tables.luna_products.length,19);
+assert.equal(tables.mustafa_products.length,19);
 assert.equal((await admin.POST(make({type:"settings",revision:3,value:{...updated,cash:"01000000000",shipping:80}},true))).status,200);
 const cash={...body,id:crypto.randomUUID(),revision:4,method:"cash",reference:"abc123",total:720};
 assert.equal((await orders.POST(make(cash))).status,200);
 assert.equal((await (await admin.GET(make(undefined,true))).json()).orders.find(o=>o.id===cash.id).shipping,80);
 assert.equal((await admin.POST(make({...change,id:cash.id,paid:true},true))).status,200);
 const {db}=await import("../lib/backend.ts");
-assert.deepEqual(await db.check(),{products:19,revision:4});
+assert.deepEqual(await db.check(),{products:19,categories:6,revision:4});
 await db.setPayment("22","191","failed");
 assert.equal(byId(card.id).payment,"paid");
 await db.setPayment("22","191","reversed");
@@ -171,7 +176,7 @@ for(failure of ["offline","empty","denied","redirect"]){
 }
 failure="";
 // Category writes use the same revision as store preferences; never renumber products.
-const modify=(action,revision=tables.luna_settings[0].revision)=>admin.POST(make({...action,revision},true));
+const modify=(action,revision=tables.mustafa_settings[0].revision)=>admin.POST(make({...action,revision},true));
 const currentShop=async()=>await (await shop.GET(make())).json();
 const create={type:"category",name:"هدايا"};
 assert.equal((await currentShop()).categories.length,6);
@@ -180,9 +185,9 @@ assert.equal((await modify({...create,name:"   "})).status,400);
 assert.equal((await modify({...create,name:" حلي "})).status,409);
 assert.equal((await modify({type:"deleteCategory",id:0})).status,409);
 assert.equal((await modify({type:"deleteCategory",id:999})).status,404);
-tables.luna_settings[0].data.privateNote="server only";
+tables.mustafa_settings[0].data.privateNote="server only";
 const added=await (await modify(create)).json();
-assert.deepEqual(added.categories.at(-1),{id:6,name:"هدايا"});
+assert.deepEqual(added.categories.at(-1),{id:6,name:"هدايا",slug:"6",sort:6,active:true});
 assert.equal(added.settings.privateNote,undefined);
 assert.equal((await modify({...create,name:"آخر"},4)).status,409);
 assert.equal((await modify({type:"settings",value:{...updated,shipping:75,categories:[]}})).status,200);
@@ -193,16 +198,16 @@ assert.equal((await modify({type:"deleteCategory",id:6})).status,409,"hidden pro
 assert.equal((await modify({...move,value:{...move.value,shown:true}})).status,200);
 assert.equal((await modify({...create,id:6,name:"علب   هدايا"})).status,200);
 const after=await currentShop();
-assert.deepEqual(after.categories.at(-1),{id:6,name:"علب هدايا"});
+assert.deepEqual(after.categories.at(-1),{id:6,name:"علب هدايا",slug:"6",sort:6,active:true});
 assert.equal(after.products.find(p=>p.id===variant.id).category,6);
 assert.equal(after.settings.shipping,75);
 assert.equal((await modify({...move,value:variant})).status,200);
 assert.equal((await modify({type:"deleteCategory",id:6})).status,200);
 assert.equal((await modify(move)).status,409);
 assert.equal((await modify(create)).status,200);
-assert.deepEqual((await currentShop()).categories.at(-1),{id:7,name:"هدايا"});
-assert.equal(tables.luna_settings[0].data.privateNote,"server only");
-assert.equal(tables.luna_products.length,19);
+assert.deepEqual((await currentShop()).categories.at(-1),{id:7,name:"هدايا",slug:"7",sort:7,active:true});
+assert.equal(tables.mustafa_settings[0].data.privateNote,"server only");
+assert.equal(tables.mustafa_products.length,19);
 failure="denied";
 assert.equal((await modify({type:"deleteCategory",id:7})).status,503);
 failure="";
@@ -212,21 +217,21 @@ assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
 console.log("PASS | category persistence, permissions, conflicts, safe removal, renaming, duplicates and product assignments");
 const checkoutBeforeCount=await currentShop();
 const inventoryUpdate={type:"inventory",changes:[{id:"gold-0",quantity:3},{id:"chic-0",quantity:0}]};
-assert.equal((await admin.POST(make({...inventoryUpdate,revision:tables.luna_settings[0].revision}))).status,403);
+assert.equal((await admin.POST(make({...inventoryUpdate,revision:tables.mustafa_settings[0].revision}))).status,403);
 assert.equal((await modify({...inventoryUpdate,changes:[{id:"gold-0",quantity:-1}]})).status,400);
 assert.equal((await modify({...inventoryUpdate,changes:[{id:"missing",quantity:20}]})).status,409);
 assert.equal((await modify(inventoryUpdate)).status,200);
 assert.equal((await currentShop()).revision,checkoutBeforeCount.revision);
-assert.equal((await (await admin.GET(make(undefined,true))).json()).store.revision,tables.luna_settings[0].revision);
+assert.equal((await (await admin.GET(make(undefined,true))).json()).store.revision,tables.mustafa_settings[0].revision);
 assert.equal((await modify(inventoryUpdate,1)).status,409);
 assert.equal((await modify({type:"settings",value:updated})).status,200);
-assert.equal((await currentShop()).revision,tables.luna_settings[0].revision);
+assert.equal((await currentShop()).revision,tables.mustafa_settings[0].revision);
 const adminData=await (await admin.GET(make(undefined,true))).json();
 assert.deepEqual(adminData.inventory,{"gold-0":3,"chic-0":0});
 assert.equal((await currentShop()).settings.inventory,undefined);
 assert.equal((await currentShop()).inventory,undefined);
 assert.equal((await modify({type:"inventory",changes:[{id:"gold-0",quantity:null}]})).status,200);
-assert.deepEqual(tables.luna_settings[0].data.inventory,{"chic-0":0});
+assert.deepEqual(tables.mustafa_settings[0].data.inventory,{"chic-0":0});
 assert.equal((await admin.GET(make(undefined,false,"?ordersOnly=1"))).status,403);
 assert.deepEqual(Object.keys(await (await admin.GET(make(undefined,true,"?ordersOnly=1"))).json()),["orders"]);
 console.log("PASS | inventory counts, preservation, access control, stale updates and admin pagination");
@@ -269,7 +274,7 @@ assert.equal((await buy(0,200)).status,409);
 assert.equal((await buy(1,201,2)).status,409);
 assert.equal((await buy(1,1)).status,409);
 assert.equal((await buy(1,201)).status,200);
-assert.equal(tables.luna_orders.at(-1).items[0].photo,draft.photo);
+assert.equal(tables.mustafa_orders.at(-1).items[0].photo,draft.photo);
 delete process.env.VERCEL;
 const act=operation=>modify({type:"productAction",operation,ids:[draft.id]});
 assert.equal((await act("hide")).status,200);
@@ -280,6 +285,35 @@ assert.equal((await db.store()).products.some(p=>p.id===draft.id),false);
 assert.equal((await db.store(undefined,true)).orderPhotos[draft.id],draft.photo);
 assert.equal((await currentShop()).orderPhotos,undefined);
 console.log("PASS | product metadata, inventory, variant checkout, price validation, visibility, archive and privacy");
+process.env.VERCEL="1";
+function regionRequest(input){
+ const req=make(input);
+ req.headers.set("x-vercel-forwarded-for","192.0.2.21");
+ return req;
+}
+const child={type:"category",name:"سلاسل",slug:"chains",parent:0,sort:1};
+const createdChild=await (await modify(child)).json();
+const childId=createdChild.categories.find(c=>c.slug==="chains").id;
+assert.equal((await modify({...child,id:0,name:"حلي",slug:"rings",parent:childId})).status,400);
+assert.equal((await modify({...child,name:"فرع مكرر"})).status,409);
+assert.equal((await modify({type:"category",id:0,name:"حلي",active:false})).status,200);
+const hidden=await currentShop();
+assert.ok(!hidden.categories.some(c=>c.id===0||c.id===childId));
+assert.ok(!hidden.products.some(p=>p.category===0));
+assert.equal((await orders.POST(regionRequest({...body,id:crypto.randomUUID(),revision:hidden.revision,total:715}))).status,409);
+assert.equal((await modify({type:"category",id:0,name:"حلي",active:true})).status,200);
+assert.equal((await modify({type:"settings",value:{...updated,shippingRates:{"الجيزة":35,"أسوان":0},codFee:15,whatsappTemplate:"طلب {order}"}})).status,200);
+const regional=await currentShop();
+assert.equal(regional.settings.whatsappTemplate,undefined);
+const checkout={...body,id:crypto.randomUUID(),revision:regional.revision,customer:{...body.customer,region:"الجيزة"},total:690};
+assert.equal((await orders.POST(regionRequest({...checkout,customer:body.customer}))).status,400);
+assert.equal((await orders.POST(regionRequest({...checkout,total:675}))).status,409);
+assert.equal((await orders.POST(regionRequest(checkout))).status,200);
+assert.equal(byId(checkout.id).shipping,35);
+assert.equal(byId(checkout.id).cod_fee,15);
+assert.equal((await orders.POST(regionRequest({...checkout,id:crypto.randomUUID(),method:"instapay",reference:"12345",total:675}))).status,200);
+console.log("PASS | nested categories, visibility, order numbers, shipping rates and cash fees");
+delete process.env.VERCEL;
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);
 assert.equal((await shop.GET(make())).status,503);

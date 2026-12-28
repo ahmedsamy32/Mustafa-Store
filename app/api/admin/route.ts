@@ -1,16 +1,18 @@
 import {saveProduct,productAction,productProblem} from "@/lib/product-validation";
-import {variantSum} from "@/lib/products";
+import {slugify,variantSum} from "@/lib/products";
 import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
-import {mobile,phone,states,normalize} from "@/lib/catalog";
+import {mobile,phone,states,normalize,governorates} from "@/lib/catalog";
 export const dynamic="force-dynamic";
 const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
 const settings=z.object({
  name:z.string().trim().min(1).max(36),whatsapp:mobileOrBlank,cash:mobileOrBlank,
- instapay:z.string().trim().max(85).refine(v=>v===""||/^[a-z0-9._-]+@instapay$/i.test(v)||mobile.test(v)),shipping:z.number().int().min(0).max(5000),cards:z.boolean()
+ instapay:z.string().trim().max(85).refine(v=>v===""||/^[a-z0-9._-]+@instapay$/i.test(v)||mobile.test(v)),shipping:z.number().int().min(0).max(5000),cards:z.boolean(),
+ shippingRates:z.record(z.enum(governorates),z.number().int().min(0).max(5000)).optional(),
+ codFee:z.number().int().min(0).max(5000).optional(),whatsappTemplate:z.string().trim().max(600).optional()
 });
 const categoryId=z.number().int().nonnegative().max(2147483647);
 const categoryName=z.string().trim().min(1).max(48).transform(v=>v.normalize("NFC").replace(/\s+/g," "))
@@ -23,7 +25,9 @@ const product=z.object({
 const action=z.discriminatedUnion("type",[
  saveProduct,productAction,
  z.object({type:z.literal("settings"),value:settings,revision:z.number().int().positive()}),
- z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,revision:z.number().int().positive()}),
+ z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,
+  slug:z.string().trim().max(96).optional(),parent:categoryId.nullable().optional(),
+  active:z.boolean().optional(),sort:z.number().int().min(0).max(999999).optional(),revision:z.number().int().positive()}),
  z.object({type:z.literal("deleteCategory"),id:categoryId,revision:z.number().int().positive()}),
  z.object({type:z.literal("product"),value:product,create:z.boolean()}),
  z.object({type:z.literal("inventory"),revision:z.number().int().positive(),
@@ -97,14 +101,26 @@ async function handlePOST(req:Request){
   let {nextCategoryId}=current;
   if(a.id!==undefined&&!categories.some(c=>c.id===a.id))return error("القسم غير موجود.",404);
   if(a.type==="deleteCategory"){
+   if(categories.some(c=>c.parent===a.id))return error("انقل الأقسام الفرعية قبل حذف القسم الرئيسي.",409);
    if(await db.categoryInUse(a.id))return error("انقل كل منتجات القسم، بما فيها المخفية، إلى قسم آخر قبل الحذف.",409);
    categories=categories.filter(c=>c.id!==a.id);
   }else{
    if(categories.some(c=>c.id!==a.id&&normalize(c.name)===normalize(a.name)))return error("اسم القسم مستخدم بالفعل.",409);
-   if(a.id===undefined){
-    if(nextCategoryId>=2147483647)return error("تعذّرت إضافة قسم جديد.");
-    categories=[...categories,{id:nextCategoryId++,name:a.name}];
-   }else categories=categories.map(c=>c.id===a.id?{...c,name:a.name}:c);
+   const old=categories.find(c=>c.id===a.id);
+   if(!old&&nextCategoryId>=2147483647)return error("تعذّرت إضافة قسم جديد.");
+   const id=old?.id??nextCategoryId++;
+   const parent=a.parent===undefined?old?.parent:a.parent??undefined;
+   const active=a.active??old?.active??true;
+   const slug=a.slug===undefined?old?.slug??String(id):slugify(a.slug)||String(id);
+   if((/^\d+$/.test(slug)&&slug!==String(id))||categories.some(c=>c.id!==id&&c.slug===slug))
+    return error("رابط القسم محجوز. اختر رابطًا آخر.",409);
+   if(parent!=null){
+    const root=categories.find(c=>c.id===parent);
+    if(!root||root.parent!=null||parent===id||categories.some(c=>c.parent===id))return error("اختر قسمًا رئيسيًا صالحًا.");
+    if(active&&root.active===false)return error("أظهر القسم الرئيسي أولاً.");
+   }
+   const entry={id,name:a.name,parent,slug,active,sort:a.sort??old?.sort??id};
+   categories=[...categories.filter(c=>c.id!==id),entry].map(c=>!active&&c.parent===id?{...c,active:false}:c);
   }
   const saved=await db.saveSettings(current,{categories,nextCategoryId});
   return saved?json(saved):conflict();
