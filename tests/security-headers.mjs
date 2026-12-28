@@ -16,7 +16,7 @@ const origin="http://127.0.0.1:"+server.address().port;
 const read=(path,options={})=>fetch(origin+path,{...options,redirect:"error",signal:AbortSignal.timeout(20000)});
 try{
  const seen=new Set();
- for(const path of ["/","/products","/category/0","/admin","/admin"]){
+ for(const path of ["/","/products","/category/0","/account","/account?checkout=1","/admin","/admin"]){
   const r=await read(path);
   assert.equal(r.status,200);
   const h=r.headers;
@@ -27,6 +27,7 @@ try{
   assert.match(policy,/frame-ancestors 'none'/);
   assert.match(policy,/object-src 'none'/);
   assert.doesNotMatch(policy,/unsafe-inline|unsafe-eval/);
+  if(path.startsWith("/account"))assert.equal(h.get("x-robots-tag"),"noindex, nofollow");
   assert.equal(h.get("x-frame-options"),"DENY");
   assert.equal(h.get("x-content-type-options"),"nosniff");
   assert.equal(h.get("referrer-policy"),"no-referrer");

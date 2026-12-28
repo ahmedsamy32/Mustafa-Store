@@ -40,8 +40,8 @@ export function proxy(request:NextRequest){
  out.set("Permissions-Policy","camera=(), microphone=(), geolocation=(), usb=()");
  out.set("Cross-Origin-Opener-Policy","same-origin");
  out.set("Cross-Origin-Resource-Policy","same-origin");
- if(request.nextUrl.pathname.startsWith("/admin"))out.set("X-Robots-Tag","noindex, nofollow");
+ if(request.nextUrl.pathname.startsWith("/admin")||request.nextUrl.pathname==="/account")out.set("X-Robots-Tag","noindex, nofollow");
  return response;
 }
 
-export const config={matcher:["/","/products","/product/:path*","/category/:path*","/admin/:path*","/api/:path*"]};
+export const config={matcher:["/","/account","/products","/product/:path*","/category/:path*","/admin/:path*","/api/:path*"]};
