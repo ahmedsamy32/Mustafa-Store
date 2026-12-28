@@ -35,10 +35,6 @@
 .owner-actions{gap:4px;flex-wrap:wrap}
 @media(max-width:560px){.admin-head.pair{flex-direction:column;gap:2px;padding-block:7px;margin:0}.owner-actions{font-size:.92rem}}
 
-.manage-categories .row-info a{width:fit-content;color:var(--wine)}
-.manage-categories .row-info a:hover{text-decoration:underline;text-underline-offset:4px}
-.manage-categories .row .icon:disabled{opacity:.33}
-.manage-categories .modal .pair{margin:24px 0 0}
 @media(max-width:580px){
  .tabs{gap:2px;padding:4px}
  .tabs button{font-size:clamp(.75rem,3.4vw,.92rem);flex-direction:column;padding:9px 1px}

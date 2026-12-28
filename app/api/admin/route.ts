@@ -4,7 +4,7 @@ import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
-import {mobile,phone,states,normalize,governorates} from "@/lib/catalog";
+import {categoryImageAllowed,mobile,phone,states,normalize,governorates} from "@/lib/catalog";
 export const dynamic="force-dynamic";
 const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
@@ -27,7 +27,10 @@ const action=z.discriminatedUnion("type",[
  z.object({type:z.literal("settings"),value:settings,revision:z.number().int().positive()}),
  z.object({type:z.literal("category"),id:categoryId.optional(),name:categoryName,
   slug:z.string().trim().max(96).optional(),parent:categoryId.nullable().optional(),
+  image:z.string().trim().max(2048).refine(value=>!value||categoryImageAllowed(value)).optional(),
+  description:z.string().trim().max(350).optional(),featured:z.boolean().optional(),
   active:z.boolean().optional(),sort:z.number().int().min(0).max(999999).optional(),revision:z.number().int().positive()}),
+ z.object({type:z.literal("moveCategory"),id:categoryId,target:categoryId,revision:z.number().int().positive()}),
  z.object({type:z.literal("deleteCategory"),id:categoryId,revision:z.number().int().positive()}),
  z.object({type:z.literal("product"),value:product,create:z.boolean()}),
  z.object({type:z.literal("inventory"),revision:z.number().int().positive(),
@@ -74,7 +77,7 @@ async function handlePOST(req:Request){
   const [saved,store]=await Promise.all([read,getStore(read,true)]);
   return json({store:{...store,revision:saved.revision},inventory:saved.data.inventory??{}});
  }
- if(a.type==="settings"||a.type==="category"||a.type==="deleteCategory"||a.type==="inventory"){
+ if(a.type==="settings"||a.type==="category"||a.type==="moveCategory"||a.type==="deleteCategory"||a.type==="inventory"){
   const current=await db.readSettings();
   const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. حدّث الصفحة وحاول من جديد.",409);
   if(a.revision!==current.revision)return conflict();
@@ -100,7 +103,16 @@ async function handlePOST(req:Request){
   let {categories}=current.publicData;
   let {nextCategoryId}=current;
   if(a.id!==undefined&&!categories.some(c=>c.id===a.id))return error("القسم غير موجود.",404);
-  if(a.type==="deleteCategory"){
+  if(a.type==="moveCategory"){
+   const from=categories.findIndex(c=>c.id===a.id),to=categories.findIndex(c=>c.id===a.target);
+   if(to<0||from===to)return error("اختر قسمًا آخر لتغيير الترتيب.");
+   // Swap the two visible slots in one revision, even under a search filter.
+   const slots=categories.map(c=>c.sort??c.id);
+   const ordered=categories.slice();
+   [ordered[from],ordered[to]]=[ordered[to],ordered[from]];
+   const tied=new Set(slots).size!==slots.length;
+   categories=ordered.map((c,i)=>({...c,sort:tied?i:slots[i]}));
+  }else if(a.type==="deleteCategory"){
    if(categories.some(c=>c.parent===a.id))return error("انقل الأقسام الفرعية قبل حذف القسم الرئيسي.",409);
    if(await db.categoryInUse(a.id))return error("انقل كل منتجات القسم، بما فيها المخفية، إلى قسم آخر قبل الحذف.",409);
    categories=categories.filter(c=>c.id!==a.id);
@@ -119,7 +131,8 @@ async function handlePOST(req:Request){
     if(!root||root.parent!=null||parent===id||categories.some(c=>c.parent===id))return error("اختر قسمًا رئيسيًا صالحًا.");
     if(active&&root.active===false)return error("أظهر القسم الرئيسي أولاً.");
    }
-   const entry={id,name:a.name,parent,slug,active,sort:a.sort??old?.sort??id};
+   const entry={id,name:a.name,parent,slug,active,sort:a.sort??old?.sort??id,
+    image:a.image??old?.image,description:a.description??old?.description,featured:a.featured??old?.featured};
    categories=[...categories.filter(c=>c.id!==id),entry].map(c=>!active&&c.parent===id?{...c,active:false}:c);
   }
   const saved=await db.saveSettings(current,{categories,nextCategoryId});

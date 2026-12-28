@@ -22,5 +22,6 @@ export const initial={settings:{name:"LUNA",shipping:60,whatsapp:"",instapay:"",
 export function categoryRows(data){
  const categories=data.categories??["حُلي","شنط","ساعات","نظارات","إكسسوارات الشعر","إكسسوارات الموبايل"].map((name,id)=>({name,id}));
  return categories.map(c=>({id:"category-"+c.id,legacy_id:c.id,name:c.name,slug:c.slug??String(c.id),
-  parent_id:c.parent==null?null:"category-"+c.parent,sort_order:c.sort??c.id,is_active:c.active!==false}));
+  parent_id:c.parent==null?null:"category-"+c.parent,sort_order:c.sort??c.id,is_active:c.active!==false,
+  image_url:c.image||null,description:c.description||null,is_featured:c.featured??false}));
 }

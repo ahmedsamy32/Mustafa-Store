@@ -1,8 +1,8 @@
 "use client";
 import {useState,useEffect} from "react";
-import {Package,ShoppingBag,Settings2,LayoutGrid,Trash2,Plus,RefreshCw,Pencil,LockKeyhole,Eye,EyeOff} from "lucide-react";
-import {Brand,Modal,Select} from "../ui";
-import {governorates,storeName,request,categoryPath,type Category,numberOf,type Order,type Store} from "@/lib/catalog";
+import {Package,ShoppingBag,Settings2,LayoutGrid,RefreshCw,LockKeyhole,Eye,EyeOff} from "lucide-react";
+import {Brand} from "../ui";
+import {governorates,storeName,request,numberOf,type Order,type Store} from "@/lib/catalog";
 import {Overview} from "./Overview";
 import {Orders} from "./Orders";
 import type {Inventory} from "@/lib/order-tools";
@@ -11,70 +11,7 @@ import "./orders.css";
 
 import Products from "./Products";
 
-type CategoryAction={type:"add"}|{type:"edit"|"delete";category:Category};
-type CatalogChange=Pick<Store,"revision"|"categories">;
-function Categories({store,disabled,done}:{store:Store;disabled:boolean;done:(result:CatalogChange,message:string)=>void}){
- const [action,setAction]=useState<CategoryAction|null>(null);
- const [pending,setPending]=useState(false),[issue,setIssue]=useState("");
- const {categories,products,revision}=store;
- const category=action&&action.type!=="add"?action.category:undefined;
- const deleting=action?.type==="delete";
- const counts=new Map<number,number>();
- for(const product of products)counts.set(product.category,(counts.get(product.category)??0)+1);
- function change(next:CategoryAction|null){if(!pending){setIssue("");setAction(next)}}
- async function submit(event:React.FormEvent<HTMLFormElement>){
-  event.preventDefault();
-  if(pending||!action)return;
-  const data=new FormData(event.currentTarget);
-  const fields={name:data.get("name"),slug:data.get("slug"),sort:Number(data.get("sort")),
-   active:data.has("active"),parent:data.get("parent")?Number(data.get("parent")):null};
-  setIssue("");setPending(true);
-  try{
-   const result=await request("admin",deleting?{type:"deleteCategory",id:category!.id,revision}:{type:"category",id:category?.id,...fields,revision});
-   done({categories:result.categories,revision:result.revision},deleting?"تم حذف القسم.":category?"تم تعديل القسم.":"تمت إضافة القسم.");
-   setAction(null);
-  }catch(err){setIssue((err as Error).message)}finally{setPending(false)}
- }
- return <section className="manage-categories">
-  <div className="pair"><h3>الأقسام ({categories.length})</h3>
-   <button className="primary" disabled={disabled} onClick={()=>change({type:"add"})}><Plus size={18}/>إضافة قسم</button>
-  </div>
-  <p className="muted">اضغط على اسم القسم لفتح صفحته. لحذف قسم، انقل منتجاته أولًا من تبويب المنتجات، بما فيها المنتجات المخفية.</p>
-  {!categories.length&&<p className="empty">أضف أول قسم لتبدأ بإضافة المنتجات.</p>}
-  {categories.map(c=>{
-   const count=counts.get(c.id)??0;
-   const hasChildren=categories.some(child=>child.parent===c.id);
-   const parent=categories.find(parent=>parent.id===c.parent);
-   return <div className="row" key={c.id}>
-    <div className="row-info">
-     {c.active===false?<strong>{c.name} · مخفي</strong>:<a href={categoryPath(c.id,c.slug)} target="_blank" rel="noreferrer">{c.name}</a>}
-     <small>{parent&&parent.name+" / "}عدد المنتجات {count} · الترتيب {c.sort??c.id}</small>
-    </div>
-    <button className="icon" disabled={disabled} aria-label={"تعديل "+c.name} onClick={()=>change({type:"edit",category:c})}><Pencil size={19}/></button>
-    <button className="icon" disabled={disabled||count>0||hasChildren} title={hasChildren?"انقل الأقسام الفرعية أولاً":count?"انقل منتجات القسم أولًا":"حذف القسم"} aria-label={"حذف "+c.name} onClick={()=>change({type:"delete",category:c})}><Trash2 size={19}/></button>
-   </div>
-  })}
-  {action&&<Modal size="center" title={deleting?"حذف القسم":category?"تعديل القسم":"إضافة قسم"} close={()=>change(null)}>
-   <form className="pad" onSubmit={submit}><fieldset disabled={pending}>
-    {deleting?<p>هل تريد حذف قسم «{category?.name}»؟ ستختفي صفحته وروابطه من المتجر.</p>:<>
-     <label>اسم القسم<input name="name" dir="auto" required maxLength={48} defaultValue={category?.name}/></label>
-     <label>الرابط المخصص (Slug)<input name="slug" dir="auto" maxLength={96} defaultValue={category?.slug} placeholder="اتركه فارغًا للرابط الرقمي"/></label>
-     <div className="split">
-      <label>القسم الرئيسي<Select name="parent" defaultValue={category?.parent??""} disabled={!!category&&categories.some(c=>c.parent===category.id)}>
-       <option value="">قسم مستقل</option>
-       {categories.filter(c=>c.parent==null&&c.id!==category?.id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
-      </Select></label>
-      <label>ترتيب الظهور<input name="sort" type="number" min={0} max={999999} defaultValue={category?.sort??(Math.max(-1,...categories.map(c=>c.sort??c.id))+1)} required/></label>
-     </div>
-     <label className="checklabel"><input type="checkbox" name="active" defaultChecked={category?.active!==false}/>إظهار القسم في المتجر</label>
-     <p className="muted">إخفاء القسم يخفي منتجاته وأقسامه الفرعية. يمكنك إعادة إظهار كل قسم فرعي من إعداداته.</p>
-    </>}
-    {issue&&<p className="error" role="alert">{issue}</p>}
-    <div className="pair"><button className="primary">{pending?"جارٍ الحفظ…":deleting?"تأكيد الحذف":"حفظ القسم"}</button><button type="button" className="text-button" onClick={()=>change(null)}>إلغاء</button></div>
-   </fieldset></form>
-  </Modal>}
- </section>
-}
+import Categories from "./Categories";
 
 type LoginMode="supabase"|"gateway"|"unconfigured";
 function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
@@ -171,7 +108,7 @@ export default function Admin(){
  <Overview store={store} inventory={inventory} busy={busy} orders={orders} onSave={(next,revision)=>{
   setInventory(next);load({...store,revision});fail("");notify("تم حفظ كميات المخزون.");
  }}/>
- <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
+ <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} disabled={busy} className={i===tab?"on":""} onClick={()=>{choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}
  {tab===0&&<Orders orders={orders} photos={store.orderPhotos} template={s.whatsappTemplate} store={s.name} change={order=>{
   list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id,order.order_number));
@@ -179,7 +116,7 @@ export default function Admin(){
  {tab===1&&<Products store={store} inventory={inventory} busy={busy} updated={(result,message)=>{
   load(result.store);setInventory(result.inventory);fail("");notify(message);
  }}/>}
- {tab===2&&<Categories store={store} disabled={busy} done={(result,message)=>{load({...store,...result});fail("");notify(message)}}/>}
+ {tab===2&&<Categories store={store} disabled={busy} pending={wait} done={result=>{load({...store,...result});fail("");notify("")}}/>}
  {tab===3&&<form className="settings" onSubmit={save} key={revision}>
  <h3>بيانات المتجر</h3>
  <label>الاسم الظاهر في المتجر<input name="name" dir="auto" defaultValue={s.name} maxLength={36} required/></label>

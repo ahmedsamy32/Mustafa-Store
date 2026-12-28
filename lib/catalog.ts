@@ -1,4 +1,13 @@
-export type Category = {id:number;name:string;slug?:string;sort?:number;parent?:number;active?:boolean};
+export type Category = {id:number;name:string;slug?:string;sort?:number;parent?:number;active?:boolean;image?:string;description?:string;featured?:boolean};
+export function categoryImageAllowed(src:string){
+ if(/^\/(?:api\/image\/[a-f0-9-]{36}|images\/[\w.-]+\.(?:png|jpe?g|webp|avif))$/i.test(src))return true;
+ if(!/^https:\/\//i.test(src)||src.length>2048)return false;
+ try{
+  const url=new URL(src);
+  return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&
+   url.hostname.includes(".")&&!/^(?:[0-9.]+)$|\.(?:localhost|local|internal)\.?$/i.test(url.hostname);
+ }catch{return false}
+}
 export const categoryPath=(id:number,slug?:string)=>"/category/"+encodeURIComponent(slug||String(id));
 export const inCategory=(categories:Category[],id:number,target:number)=>id===target||categories.some(c=>c.id===id&&c.parent===target);
 export const visibleCategories=(categories:Category[])=>categories.filter(c=>c.active!==false&&(c.parent==null||categories.some(p=>p.id===c.parent&&p.active!==false)));

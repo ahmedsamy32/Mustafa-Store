@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {sellable,type Details} from "./products.ts";
-import {visibleCategories} from "./catalog.ts";
+import {categoryImageAllowed,visibleCategories} from "./catalog.ts";
 import type {Category,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
@@ -16,17 +16,21 @@ const settingsSchema=z.object({
 });
 const categoryId=z.number().int().nonnegative().max(2147483647);
 const categoryList=z.array(z.object({id:categoryId,name:z.string().trim().min(1).max(48),
- slug:z.string().optional(),sort:z.number().int().optional(),parent:categoryId.optional(),active:z.boolean().optional()}))
+ slug:z.string().optional(),sort:z.number().int().optional(),parent:categoryId.optional(),active:z.boolean().optional(),
+ image:z.string().optional(),description:z.string().optional(),featured:z.boolean().optional()}))
  .refine(items=>new Set(items.map(c=>c.id)).size===items.length);
 const categoryRows=z.array(z.object({id:z.string(),legacy_id:categoryId,name:z.string(),slug:z.string(),
- parent_id:z.string().nullable(),sort_order:z.number().int(),is_active:z.boolean()}));
+ parent_id:z.string().nullable(),sort_order:z.number().int(),is_active:z.boolean(),
+ image_url:z.string().nullable(),description:z.string().nullable(),is_featured:z.boolean()}));
 function linkedCategories(value:unknown){
  const rows=categoryRows.parse(value);
  const ids=new Map(rows.map(c=>[c.id,c.legacy_id]));
  return rows.map(c=>{
   const parent=c.parent_id===null?undefined:ids.get(c.parent_id);
   if(c.parent_id!==null&&parent===undefined)throw new DatabaseError(502,"INVALID_CATEGORY_PARENT");
-  return {id:c.legacy_id,name:c.name,slug:c.slug,sort:c.sort_order,active:c.is_active,parent};
+  return {id:c.legacy_id,name:c.name,slug:c.slug,sort:c.sort_order,active:c.is_active,parent,
+   image:c.image_url&&categoryImageAllowed(c.image_url)?c.image_url:undefined,
+   description:c.description||undefined,featured:c.is_featured||undefined};
  });
 }
 const inventorySchema=z.record(z.number().int().nonnegative().max(9999999));
@@ -104,7 +108,7 @@ export function database(config:Config){
  async function readSettings(){
   // Join on settings_id so the revision and the category tree share a snapshot.
   const row=one(await rows<{mustafa_categories:unknown}>("mustafa_settings",{id:"eq.1",
-   select:"revision,data,mustafa_categories(id,legacy_id,name,slug,parent_id,sort_order,is_active)"}));
+   select:"revision,data,mustafa_categories(id,legacy_id,name,slug,parent_id,sort_order,is_active,image_url,description,is_featured)"}));
   if(!row)throw new DatabaseError(502,"MISSING_SETTINGS");
   return unpack(row,linkedCategories(row.mustafa_categories));
  }
@@ -126,7 +130,21 @@ export function database(config:Config){
   else delete next.checkoutRevision;
   const row=one(await rows("mustafa_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
    "PATCH",{data:next,revision:revision+1}));
-  return row?unpack(row,"categories" in changes?changes.categories:current.publicData.categories).publicData:null;
+  if(!row)return null;
+  if("categories" in changes){
+   // Read back the joined table after its AFTER UPDATE trigger completes.
+   const confirmed=await readSettings();
+   if(confirmed.revision!==revision+1)return null;
+   const actual=new Map(confirmed.publicData.categories.map(c=>[c.id,c]));
+   if(actual.size!==changes.categories.length||changes.categories.some(c=>{
+    const saved=actual.get(c.id);
+    return !saved||saved.name!==c.name||saved.slug!==c.slug||saved.sort!==c.sort||
+     saved.parent!==c.parent||saved.active!==c.active||!!saved.featured!==!!c.featured||
+     (saved.image??"")!==(c.image??"")||(saved.description??"")!==(c.description??"");
+   }))throw new DatabaseError(502,"UNCONFIRMED_CATEGORY");
+   return confirmed.publicData;
+  }
+  return unpack(row,current.publicData.categories).publicData;
  }
  async function categoryInUse(id:number){
   // Include hidden products as well.

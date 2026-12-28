@@ -15,7 +15,8 @@ export function proxy(request:NextRequest){
    "default-src 'self'",
    "script-src 'self' 'nonce-"+nonce+"' 'strict-dynamic'",
    "style-src 'self' 'nonce-"+nonce+"'",
-   "img-src 'self' data: blob:",
+   // Only the landing page and owner editor display linked category artwork.
+   "img-src 'self' data: blob:"+(["/","/admin"].includes(request.nextUrl.pathname)?" https:":""),
    "font-src 'self'",
    "connect-src 'self'",
    "object-src 'none'",

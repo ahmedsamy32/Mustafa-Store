@@ -18,6 +18,12 @@ const viewPath=(v:View)=>v==="home"?"/":v==="all"?"/products":"/products?view="+
 const titleOf=(v:View)=>navigation.find(n=>n[0]===v)?.[1]||"";
 function load<T,>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)??"null")??fallback}catch{return fallback}}
 function save(key:string,value:any){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
+function CategoryCover({name,image,fallback}:{name:string;image?:string;fallback?:string}){
+ const [broken,fail]=useState("");
+ const src=image&&image!==broken?image:fallback;
+ return src&&src!==broken?<img src={src} referrerPolicy="no-referrer" alt="" onError={()=>fail(src)}/>:<span aria-hidden="true">{name.slice(0,1)}</span>;
+}
+
 export default function Storefront({start,view,categoryId,term="",productId}:{start:Store|null;view:View;categoryId?:number;term?:string;productId?:string}){
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Record<string,number>>({}),[likes,setLikes]=useState<string[]>([]);
@@ -28,7 +34,10 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const menu=useRef<HTMLDivElement>(null),touch=useRef(0);
  const {settings:s,products,categories}=shop;
  const names=new Map(categories.map(c=>[c.id,c.name]));
- const category=categoryId===undefined?undefined:names.get(categoryId);
+ const currentCategory=categories.find(c=>c.id===categoryId);
+ const category=currentCategory?.name;
+ const featured=categories.filter(c=>c.featured);
+ const homeCategories=featured.length?featured:categories;
  const heading=term?"نتائج البحث عن «"+term+"»":categoryId!==undefined?(category??(loaded?"القسم غير موجود":"جارٍ تحميل القسم…")):view==="home"?"مختارات لكِ":titleOf(view);
  const current=slides[slide];
  const single=products.find(p=>p.id===productId);
@@ -166,10 +175,10 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  </section>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
  {view==="home"&&categories.length>0&&<section className="wrap categories"><div className="section-head"><h2>تسوّقي حسب القسم</h2><a className="all-link" href="/products">عرض الكل</a></div>
- <div className="cat-grid">{categories.map(c=>{
+ <div className="cat-grid">{homeCategories.map(c=>{
   const cover=products.find(p=>inCategory(categories,p.category,c.id));
   return <a key={c.id} className="category" href={categoryPath(c.id,c.slug)}>
-   <span>{cover?<img src={cover.photo} alt=""/>:<ShoppingBag size={36} aria-hidden="true"/>}</span><strong>{c.name}</strong>
+   <span><CategoryCover name={c.name} image={c.image} fallback={cover?.photo}/></span><strong>{c.name}</strong>
   </a>
  })}</div></section>}
  {single?<section className="wrap collection single-product">
@@ -180,6 +189,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="section-head">{view==="home"?<h2>{heading}</h2>:<h1>{heading}</h1>}
  <Select value={sort} onChange={e=>sortBy(e.target.value)} aria-label="ترتيب حسب السعر"><option value="default">ترتيب حسب</option><option value="asc">الأقل سعرًا</option><option value="desc">الأعلى سعرًا</option></Select>
  </div>
+ {currentCategory?.description&&<p className="muted category-description">{currentCategory.description}</p>}
  {view!=="home"&&<div className="filters"><a className={categoryId===undefined&&view==="all"&&!term?"selected":""} href="/products">الكل</a>{categories.map(c=><a className={categoryId===c.id?"selected":""} aria-current={categoryId===c.id?"page":undefined} key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}</div>}
  <div className="product-grid">{(view==="home"?results.slice(0,8):results).map(p=><article key={p.id}>
  <div className="product-image"><button onClick={()=>detailOf(p)} aria-label={p.name}><img src={p.photo} loading="lazy" alt={p.name}/></button>
