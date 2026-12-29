@@ -86,8 +86,8 @@ export const normalize=(s:string)=>s.trim().toLowerCase().replace(/[ً-ْـ]/g,"
 export const mobile=/^01[0125][0-9]{8}$/;
 export function cleanMobile(s:string){return phone(digits(s).replace(/\D/g,""))}
 export function phone(s:string){return digits(s).replace(/[\s()-]/g,"").replace(/^(?:\+?20|0020)1/,"01")}
-export async function request(path:string,body?:unknown){
- const r=await fetch("/api/"+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export async function request(path:string,body?:unknown,signal?:AbortSignal){
+ const r=await fetch("/api/"+path,body===undefined?{cache:"no-store",signal}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal});
  const result:any=await r.json().catch(()=>null);
  if(!r.ok || !result) throw Object.assign(new Error(result?.error||"تعذّر الاتصال بالمتجر. يرجى إعادة المحاولة."),{status:r.status,loginMode:result?.loginMode});
  return result;

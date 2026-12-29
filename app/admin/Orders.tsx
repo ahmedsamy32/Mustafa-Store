@@ -85,12 +85,16 @@ function Contact({order:o,template}:{order:Order;template?:string}){
 type OrderProps={order:Order;template?:string;change:(next:Order)=>void;print:(order:Order)=>void};
 function OrderRow({order:o,template,change,print}:OrderProps){
  const [opened,open]=useState(false),[busy,wait]=useState(false),[err,fail]=useState("");
+ const [draftStatus,setDraftStatus]=useState<string>();
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
   if(busy)return;
   const data=new FormData(e.currentTarget);
   wait(true);fail("");
-  try{change(await request("admin",{type:"order",id:o.id,status:data.get("status"),paid:data.has("paid")}))}
+  try{
+   change(await request("admin",{type:"order",id:o.id,status:data.get("status"),paid:data.has("paid")}));
+   setDraftStatus(undefined);
+  }
   catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  const details="details-"+o.id;
@@ -107,11 +111,11 @@ function OrderRow({order:o,template,change,print}:OrderProps){
   <div id={details} className="order-reveal" inert={!opened}>
    <div><div className="order-inner">
     <div className="order-body"><Contact order={o} template={template}/><OrderTable order={o} visible={opened}/></div>
-    <form onSubmit={submit} key={o.status+"-"+o.payment} className="order-form">
+    <form onSubmit={submit} className="order-form">
      {err&&<p role="alert" className="error">{err}</p>}
      <fieldset disabled={busy} className="order-actions">
       {o.method!=="card"&&o.payment!=="paid"&&<label className="checklabel"><input type="checkbox" name="paid"/>تأكدت من استلام المبلغ بالكامل</label>}
-      <label className="status-field">حالة الطلب<Select name="status" defaultValue={o.status}>{Object.entries(orderLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</Select></label>
+      <label className="status-field">حالة الطلب<Select name="status" value={draftStatus??o.status} onChange={e=>setDraftStatus(e.target.value===o.status?undefined:e.target.value)}>{Object.entries(orderLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</Select></label>
       <button className="primary"><Save size={16}/>{busy?"جارٍ الحفظ…":"حفظ حالة الطلب"}</button>
       <button className="secondary" type="button" onClick={()=>print(o)}><Printer size={16}/>طباعة الفاتورة</button>
      </fieldset>
