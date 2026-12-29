@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import {readBytes,readJson} from "../lib/request-body.ts";
-import {throttle} from "../lib/request-limits.ts";
+import {readBytes,readJson,throttle} from "../lib/request-guards.ts";
 
 const url="https://shop.example.test";
 function stream(values,extra={}){

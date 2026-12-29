@@ -276,7 +276,8 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
- <span>جميع الأسعار بالجنيه المصري</span></div></footer>
+ </div>
+ </footer>
  {customer&&wishlist.error&&panel!=="likes"&&<button className="wishlist-warning" role="alert" onClick={wishlist.reload}>{wishlist.error} إعادة المحاولة</button>}
  {panel&&(panel!=="success"||receipt)&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"?"center":""}>
  {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}</div>}

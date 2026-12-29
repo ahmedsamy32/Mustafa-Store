@@ -1,4 +1,4 @@
-import {readJson} from "@/lib/request-body";
+import {readJson} from "@/lib/request-guards";
 import {withDatabase} from "@/lib/backend";
 import {env} from "cloudflare:workers";
 import {db,json,error,configured} from "@/lib/backend";

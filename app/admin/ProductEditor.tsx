@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeft,ArrowRight,Boxes,Camera,ChevronDown,FileText,ImagePlus,Layers3,Plus,Save,Search,Tags,Trash2,Truck,X} from "lucide-react";
 import {money,request,type Product,type Store} from "@/lib/catalog";
-import {combinations,skuOf,slugify,statusOf,tokens,variantSum,type Details,type Variant} from "@/lib/products";
+import {combinations,skuOf,slugify,statusOf,tokens,variantSum,type Details} from "@/lib/products";
 import {Select,Modal} from "../ui";
 import type {CatalogResult} from "./Products";
 

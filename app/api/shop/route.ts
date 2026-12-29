@@ -1,4 +1,4 @@
-import {throttle} from "@/lib/request-limits";
+import {throttle} from "@/lib/request-guards";
 import {withDatabase} from "@/lib/backend";
 import {getStore,json,owner} from "@/lib/backend";
 export const dynamic="force-dynamic";

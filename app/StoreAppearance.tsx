@@ -1,7 +1,6 @@
 "use client";
 import {useEffect} from "react";
-import {request,type Settings} from "@/lib/catalog";
-import {storeIcon} from "@/lib/store-icon";
+import {storeIcon,request,type Settings} from "@/lib/catalog";
 
 type Appearance=Pick<Settings,"logo"|"heroSlides">;
 const subscribers=new Set<(value:Appearance)=>void>();

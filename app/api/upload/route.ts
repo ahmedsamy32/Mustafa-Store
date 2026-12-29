@@ -1,5 +1,4 @@
-import {throttle} from "@/lib/request-limits";
-import {readBytes} from "@/lib/request-body";
+import {readBytes,throttle} from "@/lib/request-guards";
 import {productImage} from "@/lib/product-image";
 import {json,owner,error,safe} from "@/lib/backend";
 export async function POST(req:Request){

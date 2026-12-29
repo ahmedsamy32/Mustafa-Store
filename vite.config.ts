@@ -1,7 +1,6 @@
 import vinext from "vinext";
 import { defineConfig, loadEnv } from "vite";
-import { readExecutionProfile } from "./scripts/execution-profile.mjs";
-import { configureToolEnvironment } from "./scripts/tool-environment.mjs";
+import { configureToolEnvironment, readExecutionProfile } from "./scripts/tool-environment.mjs";
 import { sites } from "./scripts/vite/sites-vite-plugin.ts";
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.

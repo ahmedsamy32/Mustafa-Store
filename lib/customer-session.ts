@@ -6,7 +6,7 @@ import {env} from "cloudflare:workers";
 import {z} from "zod";
 import {db,error,json,safe,withDatabase} from "@/lib/backend";
 import {cleanMobile,mobile,type CustomerProfile} from "@/lib/catalog";
-import {throttle} from "@/lib/request-limits";
+import {throttle} from "@/lib/request-guards";
 
 const production=process.env.NODE_ENV==="production";
 const cookieName=production?"__Host-mustafa-customer":"mustafa-customer-dev";

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import {storeName} from "@/lib/catalog";
+import {storeIcon,storeName} from "@/lib/catalog";
 import {pageSettings} from "./page-settings";
-import {storeIcon} from "@/lib/store-icon";
 import {StoreAppearance} from "./StoreAppearance";
 import "./globals.css";
 export const dynamic="force-dynamic";

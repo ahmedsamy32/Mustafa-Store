@@ -206,6 +206,14 @@ assert.equal((await (await admin.GET(make(undefined,true))).json()).orders.find(
 assert.equal((await admin.POST(make({...change,id:cash.id,paid:true},true))).status,200);
 const {db}=await import("../lib/backend.ts");
 assert.deepEqual(await db.check(),{products:19,categories:6,revision:4});
+const checkedProduct=tables.mustafa_products[0];
+const originalCategory=checkedProduct.category;
+try{
+ checkedProduct.category=9999;
+ await assert.rejects(db.check(),{code:"UNKNOWN_PRODUCT_CATEGORY"});
+}finally{
+ checkedProduct.category=originalCategory;
+}
 await db.setPayment("22","191","failed");
 assert.equal(byId(card.id).payment,"paid");
 await db.setPayment("22","191","reversed");

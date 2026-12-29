@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {db,json,error,invalid} from "@/lib/backend";
 import {withCustomer} from "@/lib/customer-session";
-import {readJson} from "@/lib/request-body";
+import {readJson} from "@/lib/request-guards";
 
 export const dynamic="force-dynamic";
 const input=z.object({

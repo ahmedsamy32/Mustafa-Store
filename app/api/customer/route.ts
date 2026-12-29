@@ -2,8 +2,7 @@ import {z} from "zod";
 import {db,json,error,safe,withDatabase} from "@/lib/backend";
 import {cleanMobile,mobile} from "@/lib/catalog";
 import {authenticate,changePassword,signOut,withCustomer} from "@/lib/customer-session";
-import {readJson} from "@/lib/request-body";
-import {throttle} from "@/lib/request-limits";
+import {readJson,throttle} from "@/lib/request-guards";
 
 export const dynamic="force-dynamic";
 

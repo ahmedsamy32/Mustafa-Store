@@ -278,13 +278,17 @@ export function database(config:Config){
   status:async(id:string)=>one(await rows<Status>("mustafa_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("mustafa_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
   check:async()=>{
-   const data=await store();
+   // Validate links for hidden products and categories too, then report storefront counts.
+   const data=await store(undefined,true);
+   const categories=new Set(data.categories.map(c=>c.id));
+   if(data.products.some(p=>!categories.has(p.category)))throw new DatabaseError(502,"UNKNOWN_PRODUCT_CATEGORY");
+   const visible=new Set(visibleCategories(data.categories).map(c=>c.id));
    await Promise.all([
     rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn,customer_id",limit:"0"}),
     rows("mustafa_customers",{select:"id,name,phone,auth_user_id,password_hash",limit:"0"}),
     rows("mustafa_wishlist",{select:"id,user_id,product_id,created_at",limit:"0"})
    ]);
-   return {products:data.products.length,categories:data.categories.length,revision:data.revision};
+   return {products:data.products.filter(p=>visible.has(p.category)).length,categories:visible.size,revision:data.revision};
   }
  };
 }

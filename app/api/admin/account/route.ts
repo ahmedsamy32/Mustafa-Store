@@ -1,8 +1,7 @@
 import {z} from "zod";
 import {ownerProfile,updateAccount} from "@/lib/admin-auth";
 import {error,json,safe} from "@/lib/backend";
-import {readJson} from "@/lib/request-body";
-import {throttle} from "@/lib/request-limits";
+import {readJson,throttle} from "@/lib/request-guards";
 
 export const dynamic="force-dynamic";
 const currentPassword=z.string().min(1).max(1024);

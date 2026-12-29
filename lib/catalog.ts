@@ -1,4 +1,8 @@
 export type Category = {id:number;name:string;slug?:string;sort?:number;parent?:number;active?:boolean;image?:string;description?:string;featured?:boolean};
+// Uploads have immutable, unique image keys. Change the version only when the logo changes.
+export function storeIcon(logo?:string){
+ return logo&&/^\/api\/image\/[a-f0-9-]{36}$/.test(logo)?logo+"?v="+logo.slice(-12):"/favicon.svg";
+}
 export function categoryImageAllowed(src:string){
  if(/^\/(?:api\/image\/[a-f0-9-]{36}|images\/[\w.-]+\.(?:png|jpe?g|webp|avif))$/i.test(src))return true;
  if(!/^https:\/\//i.test(src)||src.length>2048)return false;
