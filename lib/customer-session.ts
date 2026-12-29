@@ -19,7 +19,7 @@ const duplicate=()=>error("الرقم مسجّل بالفعل. سجّلي الد
 export function phoneToEmail(value:string){
  const phone=cleanMobile(value);
  if(!mobile.test(phone))throw Error("Invalid mobile");
- return phone+"@mustafa-store.example.com";
+ return phone+"@mustafa-store.com";
 }
 
 // Never share a client between requests. Only the server communicates with Auth.
