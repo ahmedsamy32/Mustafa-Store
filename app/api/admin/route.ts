@@ -1,6 +1,6 @@
 import {saveProduct,productAction,productProblem} from "@/lib/product-validation";
 import {heroSlidesSchema,regionName,storePreferences} from "@/lib/supabase";
-import {slugify,variantSum} from "@/lib/products";
+import {productMetadata,slugify,variantSum} from "@/lib/products";
 import {readJson} from "@/lib/request-guards";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
@@ -74,7 +74,8 @@ async function handlePOST(req:Request){
    const issue=productProblem(p,products);
    if(issue)return error(issue);
    const quantity=variantSum(p.details.variants??[])??a.quantity;
-   if(!await db.writeCatalog(a.revision,a.create?"create":"edit",{product:p,quantity}))return conflict();
+   const product={...p,details:{...p.details,...productMetadata(p)}};
+   if(!await db.writeCatalog(a.revision,a.create?"create":"edit",{product,quantity}))return conflict();
   }else{
    if(!a.ids.every(id=>ids.has(id))||new Set(a.ids).size!==a.ids.length)return conflict();
    if(!await db.writeCatalog(a.revision,a.operation,{ids:a.ids}))return conflict();

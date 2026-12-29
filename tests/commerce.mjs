@@ -314,13 +314,21 @@ assert.equal((await admin.GET(make(undefined,false,"?ordersOnly=1"))).status,403
 assert.deepEqual(Object.keys(await (await admin.GET(make(undefined,true,"?ordersOnly=1"))).json()),["orders"]);
 console.log("PASS | inventory counts, preservation, access control, stale updates and admin pagination");
 // Owner-only catalog writes, public fields, variant prices and quantities.
-const {combinations,stockOf,variantSum}=await import("../lib/products.ts");
+const {combinations,productMetadata,stockOf,variantSum}=await import("../lib/products.ts");
 const {productProblem}=await import("../lib/product-validation.ts");
 const options=[{name:"اللون",values:["وردي","ذهبي"]},{name:"المقاس",values:["S","M"]}];
 const variants=combinations(options).map((values,i)=>({id:crypto.randomUUID(),values,price:200+i,quantity:i,sku:"X-"+i}));
 assert.equal(variants.length,4);
 assert.equal(variantSum(variants),6);
 assert.equal(combinations([{name:"x",values:Array(101).fill("large")}]),null);
+const metaSource={name:"خاتم فضي",description:"   تفاصيل\n\n الخاتم\tالفضي  ",details:{short:" \n ",metaTitle:"عنوان يدوي",metaDescription:"وصف يدوي"}};
+assert.deepEqual(productMetadata(metaSource),{metaTitle:"خاتم فضي - Mustafa-Store",metaDescription:"تفاصيل الخاتم الفضي"});
+assert.equal(productMetadata({...metaSource,details:{short:"  سطر  \r\n   ثانٍ "}}).metaDescription,"سطر ثانٍ");
+assert.equal(productMetadata({...metaSource,details:undefined,description:""}).metaDescription,"");
+const longMeta=productMetadata({name:"خ".repeat(59)+"💍ب",description:"و".repeat(154)+"💍ب"});
+assert.equal(longMeta.metaTitle,"خ".repeat(59)+"💍");
+assert.equal(longMeta.metaDescription,"و".repeat(154)+"💍");
+assert.equal(productMetadata({...metaSource,details:{short:"س".repeat(180)}}).metaDescription,"س".repeat(155));
 const sampleCodes=initial.products.slice(0,2);
 const reservedCodes=codeIndex(sampleCodes);
 assert.equal(checkDigit("400638133393"),"1");
@@ -337,7 +345,7 @@ assert.ok(codeProblem([{barcode:"036000291452"},{barcode:"0036000291452"}],reser
 assert.ok(codeProblem([generated,{sku:generated.sku.toLowerCase()}],reservedCodes));
 assert.deepEqual(fillCodes({...sampleCodes[0],details:generated},[],reservedCodes),generated);
 variants.forEach((v,i)=>{v.barcode=generated.variants[i].barcode});
-const detail={sku:"SKU-2",cost:60,threshold:2,barcode:"4006381333931",slug:"blush",gallery:["/images/chic-1.webp"],variants,options};
+const detail={short:"وصف\n\n مختصر",metaTitle:"عنوان سابق",metaDescription:"وصف سابق",sku:"SKU-2",cost:60,threshold:2,barcode:"4006381333931",slug:"blush",gallery:["/images/chic-1.webp"],variants,options};
 const draft={...variant,id:"product-test",details:detail,shown:true,old:0};
 assert.ok(productProblem({...draft,id:"duplicate"},[draft]));
 assert.equal(stockOf(draft,3),"available");
@@ -354,6 +362,8 @@ assert.equal((await modify(write)).status,200);
 const manager=await (await admin.GET(make(undefined,true))).json();
 assert.equal(manager.inventory[draft.id],6);
 const savedDetails=manager.store.products.find(p=>p.id===draft.id).details;
+assert.equal(savedDetails.metaTitle,draft.name+" - Mustafa-Store");
+assert.equal(savedDetails.metaDescription,"وصف مختصر");
 assert.equal(savedDetails.variants[0].barcode,variants[0].barcode);
 for(const duplicate of [{barcode:detail.barcode},{barcode:variants[0].barcode},{sku:variants[1].sku}]){
  const value={...draft,id:"another-product",details:duplicate};
@@ -361,6 +371,9 @@ for(const duplicate of [{barcode:detail.barcode},{barcode:variants[0].barcode},{
 }
 assert.equal(manager.store.products.find(p=>p.id===draft.id).details.cost,60);
 const publicItem=(await currentShop()).products.find(p=>p.id===draft.id);
+assert.equal(publicItem.details.metaTitle,savedDetails.metaTitle);
+assert.equal(publicItem.details.metaDescription,savedDetails.metaDescription);
+console.log("PASS | automatic product metadata, fallback, whitespace, Unicode cutoffs and server-side save");
 for(const k of ["cost","barcode","sku","threshold"])assert.equal(publicItem.details[k],undefined);
 assert.equal(publicItem.details.variants[0].soldOut,true);
 assert.equal(publicItem.details.variants[1].quantity,undefined);

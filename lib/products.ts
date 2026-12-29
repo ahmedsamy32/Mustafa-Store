@@ -1,4 +1,4 @@
-import type {Product} from "./catalog";
+import {storeName,type Product} from "./catalog.ts";
 export type Option={name:string;values:string[]};
 export type Variant={id:string;values:string[];price?:number;quantity?:number;sku?:string;barcode?:string;soldOut?:boolean};
 export type Details={
@@ -13,6 +13,17 @@ export const statuses={shown:"معروض",draft:"مسودة",hidden:"مخفي"};
 export const stocks={available:"متوفر",low:"منخفض",empty:"نفد",unknown:"غير مسجّل"};
 export const statusOf=(p:Product)=>p.shown?"shown":p.details?.draft?"draft":"hidden";
 export const skuOf=(p:Product)=>p.details?.sku||(/^[\da-f-]{36}$/i.test(p.id)?"—":p.id.toUpperCase());
+const cleanText=(text:string)=>text.replace(/\s+/gu," ").trim();
+// Count Unicode characters without splitting a surrogate pair at the cutoff.
+const excerpt=(text:string,limit:number)=>Array.from(text).slice(0,limit).join("").trimEnd();
+
+export function productMetadata(product:Pick<Product,"name"|"description"|"details">){
+ const description=cleanText(product.details?.short??"")||cleanText(product.description);
+ return {
+  metaTitle:excerpt(cleanText(product.name)+" - "+storeName,60),
+  metaDescription:excerpt(description,155)
+ };
+}
 export const slugOf=(p:Product)=>p.details?.slug||p.id;
 export const slugify=(s:string)=>s.trim().normalize("NFC").toLowerCase().replace(/[ً-ْـ]/g,"").replace(/[^\p{L}\p{N}_]+/gu,"-").replace(/^-+|-+$/g,"");
 export const tokens=(s:string)=>Array.from(new Set(s.split(/[,،\n]/).map(v=>v.trim()).filter(Boolean)));
@@ -44,7 +55,7 @@ export function sellable(p:Product,quantity?:number){
  const variants=d.variants?.map(v=>({id:v.id,values:v.values,price:v.price,soldOut:soldOut||(!d.backorder&&v.quantity===0)}));
  // Never send purchasing costs, stock counts, barcodes or private SKUs to the browser.
  const details:Details={slug:d.slug,short:d.short,subcategory:d.subcategory,brand:d.brand,tags:d.tags,
-  gallery:d.gallery,video:d.video,featured:d.featured,metaTitle:d.metaTitle,metaDescription:d.metaDescription,
+  gallery:d.gallery,video:d.video,featured:d.featured,...productMetadata(p),
   taxIncluded:d.taxIncluded,options:d.options,variants,soldOut:soldOut||Boolean(variants?.length&&variants.every(v=>v.soldOut))};
  return {...p,details};
 }

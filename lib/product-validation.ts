@@ -20,7 +20,7 @@ const details=z.object({
  barcode:text(64).optional(),threshold:quantity.optional(),backorder:z.boolean().optional(),
  options:z.array(option).max(3).optional(),variants:z.array(variant).max(100).optional(),
  weight:measure.optional(),unit:z.enum(["g","kg"]).optional(),length:measure.optional(),width:measure.optional(),height:measure.optional(),
- draft:z.boolean().optional(),featured:z.boolean().optional(),metaTitle:text(100).optional(),metaDescription:text(320).optional()
+ draft:z.boolean().optional(),featured:z.boolean().optional()
 });
 const product=z.object({id,name:text(80).min(2),description:text(5000),category:z.number().int().nonnegative().max(2147483647),
  price,old:z.number().int().min(0).max(999999),photo:image,shown:z.boolean(),recent:z.boolean(),details});

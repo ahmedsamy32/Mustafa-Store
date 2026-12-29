@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {Barcode,Printer,RefreshCw,ArrowLeft,ArrowRight,Boxes,Camera,ChevronDown,FileText,ImagePlus,Layers3,Plus,Save,Search,Tags,Trash2,Truck,X} from "lucide-react";
+import {Barcode,Printer,RefreshCw,ArrowLeft,ArrowRight,Boxes,Camera,ChevronDown,FileText,ImagePlus,Layers3,Plus,Save,Tags,Trash2,Truck,X} from "lucide-react";
 import {codeIndex,codeProblem,fillCodes,fillVariants,generateBarcode,generateSku} from "@/lib/product-codes";
 import {BarcodeDialog,labelItems} from "./printing";
 import {digits,money,request,type Product,type Store} from "@/lib/catalog";
@@ -141,7 +141,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     sku:text("sku"),barcode:text("barcode"),threshold:number("threshold"),backorder:data.has("backorder"),
     options,variants:active.map(v=>({...v,sku:v.sku?.trim()})),
     weight:number("weight"),unit:text("unit")==="kg"?"kg":"g",length:number("length"),width:number("width"),height:number("height"),
-    draft:text("status")==="draft",featured:data.has("featured"),metaTitle:text("metaTitle"),metaDescription:text("metaDescription")
+    draft:text("status")==="draft",featured:data.has("featured")
    };
    const value:Product={id:p.id,name:text("name"),category:Number(text("child")||text("category")),price:Number(sale),old:number("old")??0,
     description:text("description"),shown:text("status")==="shown",recent:data.has("recent"),photo:photos[0],details};
@@ -262,11 +262,6 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
      <div className="editor-three">{dimension("length","الطول (سم)")}{dimension("width","العرض (سم)")}{dimension("height","الارتفاع (سم)")}</div>
      <label className="editor-check"><input type="checkbox" name="featured" defaultChecked={d.featured}/>منتج مميز</label>
      <label className="editor-check"><input type="checkbox" name="recent" defaultChecked={p.recent}/>إضافة إلى «وصل حديثًا»</label>
-    </section>
-    <section className="editor-box">
-     <h3><Search/>محركات البحث (SEO)</h3>
-     <label>عنوان الميتا<input name="metaTitle" defaultValue={d.metaTitle} maxLength={100}/></label>
-     <label>وصف الميتا<textarea name="metaDescription" rows={3} defaultValue={d.metaDescription} maxLength={320}/></label>
     </section>
    </fieldset>
    <div className="editor-bottom">
