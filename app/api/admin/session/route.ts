@@ -18,21 +18,21 @@ export async function POST(req:Request){
  const limited=throttle(req,"login");
  if(limited)return limited;
  const credentials=input.safeParse(body);
- if(!credentials.success)return error("أدخل البريد الإلكتروني وكلمة المرور.");
+ if(!credentials.success)return error("البريد الإلكتروني وكلمة المرور مطلوبان.");
  try{
   const result=await signIn(credentials.data);
   if(result.status===429){
-   const limited=error("محاولات كثيرة. انتظر قليلًا قبل المحاولة مرة أخرى.",429);
+   const limited=error("محاولات كثيرة. يرجى الانتظار قليلًا قبل إعادة المحاولة.",429);
    limited.headers.set("Retry-After","60");
    return limited;
   }
   if(result.status===401){
    console.warn("Admin sign-in rejected");
-   return error("تعذّر تسجيل الدخول. راجع بيانات حساب المالك.",401);
+   return error("تعذّر تسجيل الدخول. يرجى مراجعة بيانات حساب المالك.",401);
   }
-  if(!result.cookie)return error("تسجيل الدخول غير متاح حاليًا. حاول لاحقًا.",503);
+  if(!result.cookie)return error("تسجيل الدخول غير متاح حاليًا. يرجى المحاولة لاحقًا.",503);
   console.info("Admin sign-in accepted");
   response.headers.set("Set-Cookie",result.cookie);
   return response;
- }catch{return error("تعذّر الاتصال بخدمة تسجيل الدخول. حاول مرة أخرى.",503)}
+ }catch{return error("تعذّر الاتصال بخدمة تسجيل الدخول. يرجى إعادة المحاولة.",503)}
 }

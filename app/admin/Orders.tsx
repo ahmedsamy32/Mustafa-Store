@@ -61,12 +61,12 @@ function Contact({order:o,template}:{order:Order;template?:string}){
     {copied==="success"?<Check size={15}/>:<Copy size={15}/>}<span aria-live="polite">{copied==="success"?"تم النسخ":"نسخ"}</span>
    </button>
   </div>
-  {copied==="error"&&<label>تعذّر النسخ التلقائي. انسخ البيانات من هنا<textarea value={contactText(o)} rows={3} readOnly onFocus={e=>e.target.select()}/></label>}
+  {copied==="error"&&<label>تعذّر النسخ التلقائي. يمكن نسخ البيانات من هنا<textarea value={contactText(o)} rows={3} readOnly onFocus={e=>e.target.select()}/></label>}
   <div className="order-address"><MapPin size={16}/><span><bdi>{c.city}</bdi>، <bdi>{c.address}</bdi></span></div>
   {c.email&&<p><span dir="ltr">{c.email}</span></p>}
   {c.note&&<p className="customer-note"><b>ملاحظات العميل </b><bdi>{c.note}</bdi></p>}
   <p className="order-method">{methods[o.method]} · {payments[o.payment]}</p>
-  {o.reference&&<p className="transfer">رقم عملية التحويل <bdi dir="ltr">{o.reference}</bdi>. راجع وصول المبلغ في حسابك قبل اعتماد الدفع.</p>}
+  {o.reference&&<p className="transfer">رقم عملية التحويل <bdi dir="ltr">{o.reference}</bdi>. يرجى التأكد من وصول المبلغ إلى الحساب قبل اعتماد الدفع.</p>}
  </div>
 }
 

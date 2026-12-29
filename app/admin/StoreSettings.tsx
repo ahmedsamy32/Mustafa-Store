@@ -50,11 +50,11 @@ function MessageEditor({value,change}:{value:string;change:(s:string)=>void}){
    <label>نص الرسالة<textarea name="whatsappTemplate" rows={6} ref={field} maxLength={600} value={value} onChange={e=>change(e.target.value)} placeholder={defaultMessage}/></label>
    <div className="prefs-tokens">{[["الاسم","{name}"],["رقم الطلب","{order}"],["الحالة","{status}"]].map(([label,token])=>
     <button type="button" key={token} onClick={()=>insert(token)}>{label} <bdi dir="ltr">{token}</bdi></button>)}</div>
-   <p className="prefs-help">اضغط لإدراج متغير عند المؤشر. اترك النص فارغًا لاستخدام القالب الافتراضي.</p>
+   <p className="prefs-help">اختيار أحد المتغيرات يضيفه عند المؤشر. يظهر القالب الافتراضي عند ترك النص فارغًا.</p>
   </div>
   <div className="prefs-preview">
    <h4><MessageCircle size={17}/>معاينة الرسالة</h4>
-   <div aria-live="polite">{orderMessage(value,{name:"سارة",order:"MS-1001",status:"تم الشحن"})}</div>
+   <div aria-live="polite">{orderMessage(value,{name:"نور",order:"MS-1001",status:"تم الشحن"})}</div>
    <small>بيانات توضيحية للمعاينة فقط</small>
   </div>
  </div>;
@@ -110,34 +110,34 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
  function invalid(target:Tab,message:string){choose(target);fail(message)}
  async function save(){
   if(!dirty||busy||account)return;
-  if(!form.name.trim())return invalid("brand","أدخل اسم المتجر.");
-  if(form.whatsapp&&!mobile.test(form.whatsapp))return invalid("brand","أدخل رقم واتساب مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015.");
-  for(const key of networkKeys)if(!validSocial(key,form.social[key].trim()))return invalid("brand","راجع رابط "+networks[key]+" واستخدم https://");
+  if(!form.name.trim())return invalid("brand","اسم المتجر مطلوب.");
+  if(form.whatsapp&&!mobile.test(form.whatsapp))return invalid("brand","يلزم رقم واتساب مصري من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015.");
+  for(const key of networkKeys)if(!validSocial(key,form.social[key].trim()))return invalid("brand","يجب أن يبدأ رابط "+networks[key]+" بـ https://");
   for(const [i,slide] of form.heroSlides.entries()){
    const prefix="الشريحة "+(i+1)+"، ";
-   if(!slide.title.trim())return invalid("hero",prefix+"أدخل العنوان الرئيسي.");
-   if(slide.image.trim()&&!heroImageAllowed(slide.image.trim()))return invalid("hero",prefix+"ارفع صورة أو أدخل رابط صورة آمنًا.");
-   if(Boolean(slide.cta.trim())!==Boolean(slide.href.trim()))return invalid("hero",prefix+"أدخل نص الزر ورابطه معًا أو اتركهما فارغين.");
-   if(slide.href.trim()&&!heroLinkAllowed(slide.href.trim()))return invalid("hero",prefix+"استخدم مسارًا داخل المتجر يبدأ بـ / أو رابط HTTPS.");
+   if(!slide.title.trim())return invalid("hero",prefix+"العنوان الرئيسي مطلوب.");
+   if(slide.image.trim()&&!heroImageAllowed(slide.image.trim()))return invalid("hero",prefix+"يرجى رفع صورة أو إدخال رابط صورة آمن.");
+   if(Boolean(slide.cta.trim())!==Boolean(slide.href.trim()))return invalid("hero",prefix+"يلزم إدخال نص الزر ورابطه معًا أو تركهما فارغين.");
+   if(slide.href.trim()&&!heroLinkAllowed(slide.href.trim()))return invalid("hero",prefix+"يلزم مسار داخل المتجر يبدأ بـ / أو رابط HTTPS.");
   }
-  if(!amountOK(form.shipping))return invalid("shipping","أدخل قيمة شحن صحيحة من 0 إلى 5000 جنيه.");
-  if(form.free&&(!amountOK(form.free,1000000)||!Number(form.free)))return invalid("shipping","حد الشحن المجاني من 1 إلى 1000000 جنيه أو اتركه فارغًا.");
+  if(!amountOK(form.shipping))return invalid("shipping","يجب أن تتراوح قيمة الشحن بين 0 و5000 جنيه.");
+  if(form.free&&(!amountOK(form.free,1000000)||!Number(form.free)))return invalid("shipping","حد الشحن المجاني من 1 إلى 1000000 جنيه، ويمكن تركه فارغًا.");
   const names=form.regions.map(r=>cleanRegion(r.name));
   const seen=new Set<string>();
   for(const [index,name] of names.entries()){
    const key=regionKey(name);
    if(!validRegion(name)||seen.has(key)){
     search("");edit(index);
-    return invalid("shipping",seen.has(key)?"اسم المحافظة مكرر. اختاري اسمًا مختلفًا.":"أدخل اسم محافظة صحيحًا من حرفين إلى 60 حرفًا.");
+    return invalid("shipping",seen.has(key)?"اسم المحافظة مكرر. يرجى اختيار اسم مختلف.":"يلزم اسم محافظة صحيح من حرفين إلى 60 حرفًا.");
    }
    seen.add(key);
   }
   const regions=form.regions.map((r,i)=>({...r,name:names[i]}));
   const bad=form.regions.find(r=>r.rate!==""&&!amountOK(r.rate));
-  if(bad){search(bad.name);return invalid("shipping","راجع سعر الشحن في "+bad.name+" من 0 إلى 5000 جنيه.")}
+  if(bad){search(bad.name);return invalid("shipping","سعر الشحن المسموح به في "+bad.name+" من 0 إلى 5000 جنيه.")}
   if(!amountOK(form.fee||"0"))return invalid("payment","رسوم الاستلام من 0 إلى 5000 جنيه.");
-  if(form.cash&&!mobile.test(form.cash))return invalid("payment","أدخل رقم فودافون كاش مصريًا صحيحًا من 11 رقمًا.");
-  if(form.instapay&&!/^[a-z0-9._-]+@instapay$/i.test(form.instapay.trim())&&!mobile.test(form.instapay))return invalid("payment","راجع عنوان إنستا باي أو رقم الموبايل.");
+  if(form.cash&&!mobile.test(form.cash))return invalid("payment","يلزم رقم فودافون كاش مصري صحيح من 11 رقمًا.");
+  if(form.instapay&&!/^[a-z0-9._-]+@instapay$/i.test(form.instapay.trim())&&!mobile.test(form.instapay))return invalid("payment","يرجى مراجعة عنوان إنستا باي أو رقم الموبايل.");
   pending(true);fail("");
   try{
    const value:Settings={
@@ -151,7 +151,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
     ordersOpen:form.open,whatsappTemplate:form.message.trim()
    };
    const result=await request("admin",{type:"settings",value,revision:store.revision});
-   if(!result.settings||result.revision!==store.revision+1)throw new Error("تعذّر تأكيد حفظ الإعدادات. حدّث الصفحة للتحقق.");
+   if(!result.settings||result.revision!==store.revision+1)throw new Error("تعذّر تأكيد حفظ الإعدادات. يرجى تحديث الصفحة للتحقق.");
    updated(result);set(snapshot(result.settings));pick(undefined);notify("تم حفظ إعدادات المتجر.");
    publishAppearance(result.settings.logo);
   }catch(e){fail((e as Error).message)}finally{pending(false)}
@@ -173,7 +173,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
        <input ref={input} type="file" accept="image/*" hidden aria-label="ملف الشعار" onChange={e=>{
         const logo=e.target.files?.[0];e.target.value="";
         if(!logo)return;
-        if(!logo.type.startsWith("image/")||logo.size>16000000)return fail("اختر صورة أصغر من 16 ميجابايت.");
+        if(!logo.type.startsWith("image/")||logo.size>16000000)return fail("يرجى اختيار صورة أصغر من 16 ميجابايت.");
         pick(logo);fail("");
        }}/>
        <div className="prefs-logo-actions"><button type="button" onClick={()=>input.current?.click()}><ImagePlus size={16}/>{preview||form.logo?"تغيير الشعار":"رفع شعار"}</button>
@@ -186,7 +186,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
      </div>
      <h4 className="prefs-divider">روابط التواصل الاجتماعي</h4>
      <div className="prefs-pair">{networkKeys.map(k=><label key={k}>{networks[k]}<input type="url" name={k} dir="ltr" maxLength={500} placeholder={"https://"+k+".com/"} value={form.social[k]} onChange={e=>patch({social:{...form.social,[k]:e.target.value}})}/></label>)}</div>
-     <p className="prefs-help">تظهر الروابط المحفوظة في أسفل المتجر. اترك الحقل فارغًا لإخفائه.</p>
+     <p className="prefs-help">تظهر الروابط المحفوظة في أسفل المتجر. يمكن إخفاء أي رابط بترك حقله فارغًا.</p>
     </>}
     {tab==="shipping"&&<>
      <div className="prefs-pair">
@@ -198,11 +198,11 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
       <div className="prefs-region-title">
        <h4>محافظات الشحن <bdi dir="ltr">({form.regions.length})</bdi></h4>
        <button type="button" className="region-add" disabled={form.regions.length>=regionLimit} onClick={addRegion}><Plus size={17}/>إضافة محافظة</button>
-       <div><Search size={16}/><input type="search" aria-label="بحث عن محافظة" placeholder="ابحث عن محافظة" value={query} onChange={e=>{edit(null);search(e.target.value)}}/></div>
+       <div><Search size={16}/><input type="search" aria-label="بحث عن محافظة" placeholder="بحث عن محافظة" value={query} onChange={e=>{edit(null);search(e.target.value)}}/></div>
       </div>
-      <p className="prefs-help">السعر الفارغ يعتمد الشحن الافتراضي. اكتب 0 للشحن المجاني. إيقاف المحافظة يمنع الطلبات الجديدة إليها.</p>
+      <p className="prefs-help">عند ترك السعر فارغًا يُطبّق السعر الافتراضي. القيمة 0 تعني شحنًا مجانيًا. إيقاف المحافظة يمنع الطلبات الجديدة إليها.</p>
       {!form.regions.some(r=>r.enabled)&&<p className="prefs-notice">لا توجد محافظة متاحة للتوصيل. سيتوقف استقبال الطلبات حتى تفعيل محافظة واحدة على الأقل.</p>}
-      {form.regions.length>=regionLimit&&<p className="prefs-help">وصلت إلى الحد الأقصى لعدد المحافظات ({regionLimit}).</p>}
+      {form.regions.length>=regionLimit&&<p className="prefs-help">تم بلوغ الحد الأقصى لعدد المحافظات ({regionLimit}).</p>}
       <div className="prefs-table" ref={regionTable}>
        <table aria-label="أسعار الشحن حسب المحافظة">
         <thead><tr><th>المحافظة</th><th>السعر (ج.م)</th><th>التوصيل</th><th>إجراءات</th></tr></thead>
@@ -221,13 +221,13 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
          </div></td>
         </tr>)}</tbody>
        </table>
-       {!filtered.length&&<p className="prefs-help">{form.regions.length?"لا توجد محافظة مطابقة.":"أضف محافظة لتحديد تكلفة التوصيل إليها."}</p>}
+       {!filtered.length&&<p className="prefs-help">{form.regions.length?"لا توجد محافظة مطابقة.":"يمكن إضافة محافظة وتحديد تكلفة التوصيل إليها."}</p>}
       </div>
      </div>
     </>}
     {tab==="payment"&&<>
      <div className="prefs-switch-line"><div><h4>استقبال الطلبات الجديدة</h4>
-      <p className="prefs-help">{form.open?"أوقف الاستقبال لتفعيل وضع الصيانة.":"وضع الصيانة مفعّل. يبقى التصفّح وتتبّع الطلبات متاحين."}</p></div>
+      <p className="prefs-help">{form.open?"إيقاف استقبال الطلبات يفعّل وضع الصيانة.":"وضع الصيانة مفعّل. يبقى التصفّح وتتبّع الطلبات متاحين."}</p></div>
       <Toggle label="استقبال الطلبات الجديدة" active={form.open} onChange={()=>patch({open:!form.open})}/></div>
      <div className="prefs-pair">
       <Amount label="رسوم الدفع عند الاستلام" name="codFee" value={form.fee} change={fee=>patch({fee})}/>
@@ -237,7 +237,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
       <label>إنستا باي<input dir="ltr" name="instapay" placeholder="name@instapay" maxLength={85} value={form.instapay} onChange={e=>patch({instapay:digits(e.target.value)})}/></label>
       <label>فودافون كاش<input type="tel" dir="ltr" name="cash" placeholder="01XXXXXXXXX" maxLength={16} value={form.cash} onChange={e=>patch({cash:digits(e.target.value)})}/></label>
      </div>
-     <p className="prefs-help">اترك أي حقل فارغًا لإخفاء وسيلة التحويل. تظهر بيانات الاستلام للعملاء، ويُعتمد الدفع بعد مراجعتك للتحويل.</p>
+     <p className="prefs-help">يمكن إخفاء وسيلة التحويل بترك حقلها فارغًا. تظهر بيانات الاستلام للعملاء، ويُعتمد الدفع بعد مراجعة التحويل.</p>
      <div className="prefs-switch-line"><div><h4>قبول البطاقات عبر Paymob</h4>
       {!store.cardReady&&<p className="prefs-help">الدفع بالبطاقة متوقف لحين ربط حساب التاجر وإعداد رابط عام لاستقبال إشعارات الدفع. تبقى مفاتيح الدفع على الخادم.</p>}</div>
       <Toggle label="قبول البطاقات عبر Paymob" disabled={!store.cardReady} active={form.cards&&store.cardReady} onChange={()=>patch({cards:!form.cards})}/></div>
@@ -247,7 +247,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
    </fieldset>}
   </div>
   {dirty&&!account&&<div className="prefs-save">
-   {error?<p className="error" role="alert">{error}</p>:<span>لديك تغييرات لم تُحفظ</span>}
+   {error?<p className="error" role="alert">{error}</p>:<span>توجد تغييرات لم تُحفظ</span>}
    <button type="button" className="primary" disabled={busy} onClick={save}><Save size={16}/>{busy?"جارٍ الحفظ…":"حفظ الإعدادات"}</button>
    <button type="button" className="secondary" disabled={busy} onClick={reset}><RotateCcw size={16}/>تراجع</button>
   </div>}

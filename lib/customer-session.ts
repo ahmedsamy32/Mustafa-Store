@@ -14,7 +14,7 @@ const paymentCookie=production?"__Host-mustafa-payment":"mustafa-payment-dev";
 const lifetime=7*24*3600;
 const now=()=>Math.floor(Date.now()/1000);
 const unauthorized=()=>error("رقم الموبايل أو كلمة المرور غير صحيحة.",401);
-const duplicate=()=>error("الرقم مسجّل بالفعل. سجّلي الدخول بكلمة المرور.",409);
+const duplicate=()=>error("الرقم مسجّل بالفعل. يرجى تسجيل الدخول بكلمة المرور.",409);
 
 export function phoneToEmail(value:string){
  const phone=cleanMobile(value);
@@ -114,12 +114,12 @@ export async function authenticate(data:{action:"login"|"register";phone:string;
   ?await supabase.auth.signUp({email,password,options:{data:metadata}})
   :await supabase.auth.signInWithPassword({email,password});
  const {error:failure,data:{session}}=result;
- if(failure?.status===429)return error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429);
+ if(failure?.status===429)return error("محاولات كثيرة. يرجى الانتظار قليلًا ثم إعادة المحاولة.",429);
  checkError(failure);
  if(failure){
-  if(failure.code==="weak_password")return error("اختاري كلمة مرور أقوى.");
+  if(failure.code==="weak_password")return error("يرجى اختيار كلمة مرور أقوى.");
   if(registering&&["email_exists","user_already_exists"].includes(failure.code??""))return duplicate();
-  return registering?error("تعذّر إنشاء الحساب، راجعي البيانات وحاولي مرة أخرى."):unauthorized();
+  return registering?error("تعذّر إنشاء الحساب. يرجى مراجعة البيانات وإعادة المحاولة."):unauthorized();
  }
  if(!session)throw Error("Immediate sign-in unavailable");
  const verified=await supabase.auth.getUser(session.access_token);
@@ -176,32 +176,32 @@ export function withCustomer(scope:"checkout"|"wishlist"|"tracking"|null,handler
 type PasswordChange={accountId:string;currentPassword:string;newPassword:string;confirmation:string};
 export async function changePassword(req:Request,change:PasswordChange){
  const active=await restore(req);
- if(!active||active.customer.id!==change.accountId)return error("سجّلي الدخول مرة أخرى لتغيير كلمة المرور.",401);
+ if(!active||active.customer.id!==change.accountId)return error("يلزم تسجيل الدخول مجددًا لتغيير كلمة المرور.",401);
  const respond=(r:Response)=>active.renewed?saveCookie(r,active.renewed):r;
  const {currentPassword,newPassword,confirmation}=change;
  if(newPassword!==confirmation)return respond(error("تأكيد كلمة المرور غير مطابق."));
  if(!newPassword.trim()||newPassword===currentPassword)
-  return respond(error("اختاري كلمة مرور جديدة تختلف عن الحالية ولا تتكون من مسافات فقط."));
+  return respond(error("يجب أن تختلف كلمة المرور الجديدة عن الحالية وألا تتكوّن من مسافات فقط."));
 
  // A fresh, user-scoped session verifies the current password before the change.
  const {customer}=active;
  const {auth}=client();
  const login=await auth.signInWithPassword({email:phoneToEmail(customer.phone),password:currentPassword});
- if(login.error?.status===429)return respond(error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429));
+ if(login.error?.status===429)return respond(error("محاولات كثيرة. يرجى الانتظار قليلًا ثم إعادة المحاولة.",429));
  checkError(login.error);
  const session=login.data.session;
  if(!session)return respond(error("كلمة المرور الحالية غير صحيحة."));
  let keep=false;
  try{
   if(session.user.id!==customer.id||!ownsIdentity(session.user,customer.phone))
-   return respond(error("تغيّر الحساب. سجّلي الدخول مرة أخرى.",401));
+   return respond(error("تغيّر الحساب. يرجى تسجيل الدخول مجددًا.",401));
   const result=await auth.updateUser({password:newPassword,current_password:currentPassword});
   if(result.error){
-   if(result.error.status===429)return respond(error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429));
+   if(result.error.status===429)return respond(error("محاولات كثيرة. يرجى الانتظار قليلًا ثم إعادة المحاولة.",429));
    checkError(result.error);
-   if(result.error.code==="weak_password")return respond(error("اختاري كلمة مرور أقوى."));
-   if(result.error.code==="same_password")return respond(error("اختاري كلمة مرور مختلفة عن الحالية."));
-   return respond(error("تعذّر تغيير كلمة المرور. راجعي البيانات وحاولي مرة أخرى."));
+   if(result.error.code==="weak_password")return respond(error("يرجى اختيار كلمة مرور أقوى."));
+   if(result.error.code==="same_password")return respond(error("يجب أن تختلف كلمة المرور الجديدة عن الحالية."));
+   return respond(error("تعذّر تغيير كلمة المرور. يرجى مراجعة البيانات وإعادة المحاولة."));
   }
   if(result.data.user?.id!==customer.id||!ownsIdentity(result.data.user,customer.phone))
    throw Error("Password change not confirmed");
@@ -230,7 +230,7 @@ export async function signOut(req:Request){
    }
   }
  }catch{failed=true}
- const response=failed?error("خرجتِ من هذا الجهاز، وتعذّر تأكيد إنهاء الجلسة على الخادم.",503):json({customer:null});
+ const response=failed?error("تم تسجيل الخروج من هذا الجهاز، وتعذّر تأكيد إنهاء الجلسة على الخادم.",503):json({customer:null});
  return paymentResponse(writeCookie(response,cookieName));
 }
 

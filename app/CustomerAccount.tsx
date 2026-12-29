@@ -130,12 +130,12 @@ function MyOrders({profile,expire,paid}:TrackingProps&{profile:CustomerProfile})
     <button onClick={()=>{setOrders(null);retry(n=>n+1)}} disabled={!orders&&!failed}><RefreshCw size={16}/>تحديث</button>
    </div>
   </div>
-  {failed?<p className="error" role="alert">تعذّر تحميل الطلبات. اضغطي على «تحديث» للمحاولة مرة أخرى.</p>:
+  {failed?<p className="error" role="alert">تعذّر تحميل الطلبات. يمكن إعادة المحاولة من زر «تحديث».</p>:
    !orders?<p role="status">جارٍ تحميل الطلبات…</p>:
    !orders.length?<div className="no-purchases">
-    <ShoppingBag size={34}/><h3>ما عندكيش طلبات على الحساب لسه</h3>
-    <p>هنا هتلاقي تفاصيل كل طلب جديد وحالة الشحن والدفع.</p>
-    <a href="/products" className="primary">تسوّقي الآن</a>
+    <ShoppingBag size={34}/><h3>لا توجد طلبات على هذا الحساب حتى الآن</h3>
+    <p>ستظهر هنا تفاصيل كل طلب جديد وحالة الشحن والدفع.</p>
+    <a href="/products" className="primary">التسوّق الآن</a>
    </div>:
    <>{orders.length===20&&<small>آخر 20 طلبًا</small>}{orders.map(order=>
     <details className="customer-order" key={order.id}>
@@ -193,22 +193,22 @@ function ChangePassword({customer,onChange,expire,busy,wait}:Pick<AccountProps,"
   const newPassword=String(data.get("newPassword")??"");
   const confirmation=String(data.get("confirmation")??"");
   if([currentPassword,newPassword].some(value=>!value.trim()||value.length<8||value.length>128))
-   return fail("أدخلي كلمة المرور الحالية والجديدة، من 8 إلى 128 حرفًا لكل منهما.");
-  if(currentPassword===newPassword)return fail("اختاري كلمة مرور جديدة تختلف عن الحالية.");
+   return fail("يجب أن تتكوّن كل من كلمة المرور الحالية والجديدة من 8 إلى 128 حرفًا.");
+  if(currentPassword===newPassword)return fail("يجب أن تختلف كلمة المرور الجديدة عن الحالية.");
   if(newPassword!==confirmation)return fail("كلمتا المرور غير متطابقتين.");
   wait(true);fail("");
   try{
    const result=await request("customer",{action:"password",accountId:customer.id,currentPassword,newPassword,confirmation});
    if(!form.isConnected)return;
    if(result.updated!==true||result.customer?.id!==customer.id||!Number.isFinite(result.remaining)||result.remaining<=0)
-    return fail("تعذّر تأكيد تغيير كلمة المرور. حدّثي الصفحة للتحقق من الحساب.");
+    return fail("تعذّر تأكيد تغيير كلمة المرور. يرجى تحديث الصفحة للتحقق من الحساب.");
    form.reset();expand(false);confirm(true);warn(typeof result.warning==="string"?result.warning:"");
    onChange(result.customer,result.remaining);
   }catch(err){
    if(!form.isConnected)return;
    const status=(err as {status?:number}).status;
    if(status===401)return expire();
-   fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.":(err as Error).message);
+   fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. يرجى إعادة المحاولة.":(err as Error).message);
   }finally{wait(false)}
  }
  useEffect(()=>{if(saved)button.current?.focus()},[saved]);
@@ -219,7 +219,7 @@ function ChangePassword({customer,onChange,expire,busy,wait}:Pick<AccountProps,"
   </button>
   {open&&<form id="change-password" className="customer-password" method="post" noValidate onSubmit={update}>
    <fieldset disabled={busy}>
-    <p className="customer-note">بعد الحفظ، هتحتاجي تسجّلي الدخول من جديد على الأجهزة التانية.</p>
+    <p className="customer-note">بعد الحفظ، يلزم تسجيل الدخول من جديد على الأجهزة الأخرى.</p>
     <Password name="currentPassword" label="كلمة المرور الحالية"/>
     <Password name="newPassword" label="كلمة المرور الجديدة" register/>
     <Password name="confirmation" label="تأكيد كلمة المرور الجديدة" register/>
@@ -252,7 +252,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
   const password=String(data.get("password")??"");
   const confirmation=String(data.get("confirmation")??"");
   const normalized=cleanMobile(number);
-  if(!mobile.test(normalized))return fail("أدخلي رقم موبايل مصري صحيح من 11 رقمًا.");
+  if(!mobile.test(normalized))return fail("يرجى إدخال رقم موبايل مصري صحيح من 11 رقمًا.");
   if(register&&password!==confirmation)return fail("كلمتا المرور غير متطابقتين.");
   await send(register?{action:"register",name:String(data.get("name")??"").trim(),phone:normalized,password,confirmation}:
    {action:"login",phone:normalized,password});
@@ -264,13 +264,13 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
    if(!result.customer?.id)throw new Error("تعذّر تأكيد تسجيل الدخول.");
    onChange(result.customer,result.remaining);
    setNumber("");setRegister(false);
-  }catch(err){fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.":(err as Error).message)}
+  }catch(err){fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. يرجى إعادة المحاولة.":(err as Error).message)}
   finally{wait(false)}
  }
  const alert=error&&<p className="error" role="alert">{error}</p>;
  return <section className="wrap account-page">
   <div className="crumbs"><a href="/">الرئيسية</a> / حسابي</div>
-  {restoring?<p role="status" className="account-loading">جارٍ تحميل حسابكِ…</p>:
+  {restoring?<p role="status" className="account-loading">جارٍ تحميل الحساب…</p>:
    logoutFailed?<div className="error" role="alert">تعذّر تأكيد تسجيل الخروج. <button className="text-button" onClick={logout}>إعادة المحاولة</button></div>:
    unavailable?<div className="error" role="alert">تعذّر التحقق من الحساب. <button className="text-button" onClick={reload}>إعادة المحاولة</button></div>:
    customer?<div className="account-dashboard">
@@ -290,7 +290,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
    <div className="account-access">
     <div className="customer-panel">
      <h1>{checkout?"إتمام الطلب":"حسابي"}</h1>
-     <p className="customer-note">{checkout?"سلتكِ محفوظة. سجّلي الدخول أو أنشئي حسابًا للمتابعة إلى بيانات التوصيل.":"سجّلي الدخول لمتابعة طلباتكِ وحالة الشحن والدفع."}</p>
+     <p className="customer-note">{checkout?"محتويات السلة محفوظة. للمتابعة إلى بيانات التوصيل، يرجى تسجيل الدخول أو إنشاء حساب.":"تسجيل الدخول يتيح متابعة الطلبات وحالة الشحن والدفع."}</p>
      <div className="customer-tabs">
       {[false,true].map(mode=><button key={String(mode)} aria-pressed={register===mode} disabled={busy}
        onClick={()=>{setRegister(mode);fail("")}}>{mode?"إنشاء حساب":"تسجيل الدخول"}</button>)}
@@ -302,9 +302,9 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
         placeholder="01XXXXXXXXX" maxLength={24} value={number} onChange={e=>setNumber(digits(e.target.value))}/></label>
        <Password register={register}/>
        {register&&<Password register name="confirmation" label="تأكيد كلمة المرور"/>}
-       {register&&<p className="customer-note">الرقم للدخول فقط. مش هنبعت كود تحقق، ومش هنربط طلبات سابقة بالحساب.</p>}
+       {register&&<p className="customer-note">الرقم لتسجيل الدخول فقط. لا نرسل رمز تحقق ولا نربط طلبات سابقة بالحساب.</p>}
        {alert}
-       <button className="primary wide" type="submit">{busy?"لحظة من فضلك…":register?"إنشاء حسابي":"دخول"}</button>
+       <button className="primary wide" type="submit">{busy?"جارٍ التحقق…":register?"إنشاء حسابي":"دخول"}</button>
       </fieldset>
      </form>
      {checkout&&<button className="text-button wide" disabled={busy} onClick={showBag}>مراجعة السلة</button>}

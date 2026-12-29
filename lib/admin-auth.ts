@@ -87,12 +87,12 @@ type CredentialsUpdate={currentPassword:string}&({action:"email";email:string}|{
 type Changed={ok:true;email:string;pendingEmail?:string;cookie:string}|{ok:false;status:number;error:string};
 export async function updateAccount(req:WithHeaders,change:CredentialsUpdate):Promise<Changed>{
  const current=await ownerProfile(req);
- if(!current)return {ok:false,status:403,error:"سجّل الدخول بحساب المالك أولًا."};
+ if(!current)return {ok:false,status:403,error:"يلزم تسجيل الدخول بحساب المالك أولًا."};
  if(change.action==="email"&&current.email.toLowerCase()===change.email.toLowerCase())
-  return {ok:false,status:400,error:"أدخل بريدًا جديدًا مختلفًا عن الحالي."};
+  return {ok:false,status:400,error:"يجب أن يختلف البريد الإلكتروني الجديد عن الحالي."};
  // The account to reauthenticate comes only from the verified owner session.
  const login=await auth("token?grant_type=password","POST",undefined,{email:current.email,password:change.currentPassword});
- const limited={ok:false as const,status:429,error:"محاولات كثيرة. انتظر قليلًا قبل إعادة المحاولة."};
+ const limited={ok:false as const,status:429,error:"محاولات كثيرة. يرجى الانتظار قليلًا قبل إعادة المحاولة."};
  if(login.status===429)return limited;
  if(!login.ok){
   if([400,401,422].includes(login.status))return {ok:false,status:401,error:"تعذّر التحقق من كلمة المرور الحالية."};
@@ -110,14 +110,14 @@ export async function updateAccount(req:WithHeaders,change:CredentialsUpdate):Pr
   if(!updated.ok){
    if(updated.status>=500)throw Error("Auth unavailable");
    return {ok:false,status:400,error:change.action==="email"?
-    "تعذّر تغيير البريد. راجع العنوان أو تحقّق من رسائل التأكيد السابقة.":
-    "لم تُقبل كلمة المرور. اختر كلمة أقوى ومختلفة عن السابقة."};
+    "تعذّر تغيير البريد. يرجى مراجعة العنوان أو التحقق من رسائل التأكيد السابقة.":
+    "لم تُقبل كلمة المرور. يرجى اختيار كلمة مرور أقوى ومختلفة عن السابقة."};
   }
   const user=profile.parse(await updated.json());
   if(user.id!==uid)throw Error("Invalid account response");
   if(change.action==="email"&&user.email.toLowerCase()!==change.email.toLowerCase()&&
      user.new_email?.toLowerCase()!==change.email.toLowerCase())
-   return {ok:false,status:409,error:"لم تؤكد الخدمة طلب تغيير البريد. راجع العنوان وحاول مرة أخرى."};
+   return {ok:false,status:409,error:"لم تؤكد الخدمة طلب تغيير البريد. يرجى مراجعة العنوان وإعادة المحاولة."};
   keep=true;
   if(token!==tokenFrom(req))await signOut(req);
   return {ok:true,email:user.email,pendingEmail:user.new_email||undefined,

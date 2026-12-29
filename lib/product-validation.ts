@@ -34,7 +34,7 @@ export function productProblem(value:Product,others:Product[]){
  const combos=combinations(opts);
  if(!combos||combos.length!==variants.length||variants.some((v,i)=>JSON.stringify(v.values)!==JSON.stringify(combos[i]))||
   new Set(variants.map(v=>v.id)).size!==variants.length||new Set(opts.map(o=>o.name)).size!==opts.length||
-  opts.some(o=>new Set(o.values).size!==o.values.length))return "راجع الخيارات والتركيبات وتأكد من عدم تكرارها.";
+  opts.some(o=>new Set(o.values).size!==o.values.length))return "يرجى مراجعة الخيارات والتركيبات والتأكد من عدم تكرارها.";
  if((variantSum(variants)??0)>9999999)return "مجموع الكميات أكبر من الحد المسموح.";
  const rest=others.filter(p=>p.id!==value.id);
  if(rest.some(p=>slugOf(p).toLowerCase()===slugOf(value).toLowerCase()))return "رابط المنتج مستخدم بالفعل.";

@@ -30,8 +30,8 @@ export const POST=withDatabase(async req=>{
  const result=input.safeParse(body.data);
  if(!result.success){
   if(body.data&&typeof body.data==="object"&&"action" in body.data&&body.data.action==="password")
-   return error("راجعي كلمة المرور الحالية والجديدة والتأكيد. طول كلمة المرور من 8 إلى 128 حرفًا.");
-  return error("راجعي رقم الموبايل المصري وكلمة المرور من 8 إلى 128 حرفًا.");
+   return error("يرجى مراجعة كلمة المرور الحالية والجديدة والتأكيد. طول كلمة المرور من 8 إلى 128 حرفًا.");
+  return error("يلزم رقم موبايل مصري صحيح وكلمة مرور من 8 إلى 128 حرفًا.");
  }
  const data=result.data;
  if(data.action==="logout")return signOut(req);
@@ -40,7 +40,7 @@ export const POST=withDatabase(async req=>{
  if(limited)return limited;
  if(data.action==="register"){
   if(data.password!==data.confirmation)return error("كلمتا المرور غير متطابقتين.");
-  if(!data.password.trim())return error("اختاري كلمة مرور لا تتكون من مسافات فقط.");
+  if(!data.password.trim())return error("لا يمكن أن تتكوّن كلمة المرور من مسافات فقط.");
  }
  return authenticate(data);
 });

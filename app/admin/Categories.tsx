@@ -45,7 +45,7 @@ function CategoryEditor({item,categories,busy,issue,close,save}:{
  },[file]);
  function chooseFile(next?:File){
   if(!next)return;
-  if(!next.type.startsWith("image/")||next.size>16000000)return warn("اختر صورة بحجم أقل من ١٦ ميجابايت.");
+  if(!next.type.startsWith("image/")||next.size>16000000)return warn("يرجى اختيار صورة بحجم أقل من ١٦ ميجابايت.");
   warn("");link("");select(next);
  }
  function changeURL(url:string){
@@ -54,8 +54,8 @@ function CategoryEditor({item,categories,busy,issue,close,save}:{
  async function submit(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
   const fields=new FormData(event.currentTarget);
-  if(image&&!categoryImageAllowed(image))return warn("أدخل رابط صورة آمنًا يبدأ بـ https:// أو ارفع صورة من جهازك.");
-  if(slug.trim()&&!slugify(slug))return warn("استخدم أحرفًا أو أرقامًا في رابط القسم.");
+  if(image&&!categoryImageAllowed(image))return warn("يرجى إدخال رابط صورة يبدأ بـ https:// أو رفع صورة من الجهاز.");
+  if(slug.trim()&&!slugify(slug))return warn("يجب أن يحتوي رابط القسم على أحرف أو أرقام.");
   warn("");
   await save({type:"category",id:item?.id,name,slug:slugify(slug||name),
    parent:fields.get("parent")?Number(fields.get("parent")):null,sort:Number(fields.get("sort")),
@@ -85,7 +85,7 @@ function CategoryEditor({item,categories,busy,issue,close,save}:{
        <button type="button" onClick={()=>picker.current?.click()}><ImagePlus size={17}/>{file||image?"تغيير الصورة":"رفع صورة القسم"}</button>
        {(file||image)&&<button type="button" onClick={()=>changeURL("")} aria-label="إزالة الصورة"><Trash2 size={15}/>إزالة</button>}
       </div>
-      {file?<small dir="auto">{file.name}</small>:<input type="text" name="image" dir="ltr" inputMode="url" aria-label="رابط صورة القسم" placeholder="أو الصق رابط صورة HTTPS" value={image} maxLength={2048} onChange={e=>changeURL(e.target.value)}/>}
+      {file?<small dir="auto">{file.name}</small>:<input type="text" name="image" dir="ltr" inputMode="url" aria-label="رابط صورة القسم" placeholder="أو رابط صورة HTTPS" value={image} maxLength={2048} onChange={e=>changeURL(e.target.value)}/>}
      </div>
     </div>
     <label>وصف مختصر (اختياري)<textarea name="description" rows={2} maxLength={350} defaultValue={item?.description} placeholder="وصف يظهر أعلى صفحة القسم"/></label>
@@ -142,7 +142,7 @@ export default function Categories({store,disabled,pending,done}:Props){
   <div className="ct-tools">
    <h3>الأقسام <span dir="ltr">({categories.length})</span></h3>
    <div className="ct-search">
-    <Search size={18}/><input type="search" value={query} aria-label="البحث في الأقسام" placeholder="ابحث باسم القسم" onChange={e=>{search(e.target.value);notify("")}}/>
+    <Search size={18}/><input type="search" value={query} aria-label="البحث في الأقسام" placeholder="بحث باسم القسم" onChange={e=>{search(e.target.value);notify("")}}/>
     {query&&<button type="button" onClick={()=>search("")} aria-label="مسح البحث"><X size={16}/></button>}
    </div>
    <div className="ct-filters" role="group" aria-label="حالة ظهور القسم">
@@ -150,7 +150,7 @@ export default function Categories({store,disabled,pending,done}:Props){
    </div>
    <button className="primary" disabled={disabled} onClick={()=>change({type:"add"})}><Plus size={17}/>إضافة قسم</button>
   </div>
-  <div className="ct-note"><Info size={15}/><span>اضغط على اسم القسم لفتحه. انقل المنتجات والفروع قبل الحذف.</span>
+  <div className="ct-note"><Info size={15}/><span>اسم القسم يفتح صفحته. يلزم نقل المنتجات والفروع قبل الحذف.</span>
    {notice&&<span role="status"><Check size={14}/>{notice}</span>}
   </div>
   {issue&&!action&&<p className="error" role="alert">{issue}</p>}
@@ -159,7 +159,7 @@ export default function Categories({store,disabled,pending,done}:Props){
    {results.map((c,i)=>{
     const count=counts.get(c.id)??0,shown=c.active!==false;
     const children=categories.some(child=>child.parent===c.id);
-    const reason=children?"انقل الأقسام الفرعية قبل الحذف":count?"انقل منتجات القسم، بما فيها المخفية، قبل الحذف":"";
+    const reason=children?"يلزم نقل الأقسام الفرعية قبل الحذف":count?"يلزم نقل منتجات القسم، بما فيها المخفية، قبل الحذف":"";
     const parent=c.parent==null?undefined:names.get(c.parent);
     return <article className="ct-columns ct-row" key={c.id} aria-label={c.name}>
      <div className="ct-name">
@@ -189,11 +189,11 @@ export default function Categories({store,disabled,pending,done}:Props){
      </div>
     </article>;
    })}
-  </div>:<div className="empty"><LayoutGrid className="stamp"/><h3>{categories.length?"لا توجد أقسام مطابقة":"أضف أول قسم لبدء تنظيم المنتجات"}</h3>
+  </div>:<div className="empty"><LayoutGrid className="stamp"/><h3>{categories.length?"لا توجد أقسام مطابقة":"يمكن البدء بإضافة قسم لتنظيم المنتجات"}</h3>
    {!!categories.length&&<button className="text-button" onClick={clear}>مسح البحث والفلاتر</button>}</div>}
   {action&&(action.type==="edit"||action.type==="add")&&<CategoryEditor item={action.type==="edit"?action.item:undefined} categories={categories} busy={disabled} issue={issue} close={()=>change(null)} save={save}/>}
   {action?.type==="delete"&&<Modal size="center" title="حذف القسم" close={()=>change(null)}>
-   <div className="pad"><p>هل تريد حذف قسم «{action.item.name}»؟ ستختفي صفحته وروابطه من المتجر.</p>
+   <div className="pad"><p>تأكيد حذف قسم «{action.item.name}»؟ ستختفي صفحته وروابطه من المتجر.</p>
     {issue&&<p role="alert" className="error">{issue}</p>}
     <div className="pair"><button className="primary" disabled={disabled} onClick={()=>save({type:"deleteCategory",id:action.item.id},"تم حذف القسم.")}>تأكيد الحذف</button>
     <button className="text-button" disabled={disabled} onClick={()=>change(null)}>إلغاء</button></div>

@@ -85,6 +85,6 @@ export function phone(s:string){return digits(s).replace(/[\s()-]/g,"").replace(
 export async function request(path:string,body?:unknown){
  const r=await fetch("/api/"+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
  const result:any=await r.json().catch(()=>null);
- if(!r.ok || !result) throw Object.assign(new Error(result?.error||"تعذّر الاتصال بالمتجر. حاولي مرة أخرى."),{status:r.status,loginMode:result?.loginMode});
+ if(!r.ok || !result) throw Object.assign(new Error(result?.error||"تعذّر الاتصال بالمتجر. يرجى إعادة المحاولة."),{status:r.status,loginMode:result?.loginMode});
  return result;
 }

@@ -7,7 +7,7 @@ import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
 import {categoryImageAllowed,mobile,phone,states,normalize} from "@/lib/catalog";
 export const dynamic="force-dynamic";
-const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
+const denied=()=>json({error:"لوحة الإدارة متاحة لحساب المالك فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
 const settings=z.object({
  ...storePreferences,
@@ -55,20 +55,20 @@ async function handlePOST(req:Request){
  if(body instanceof Response)return body;
  const parsed=action.safeParse(body.data);
  if(!parsed.success&&body.data&&typeof body.data==="object"&&"type" in body.data&&body.data.type==="settings")
-  return error("راجع بيانات الإعدادات وأرقام التواصل وروابط الصور والأزرار وأسعار الشحن.");
- if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="value"))return error("راجع بيانات المنتج والأسعار والرابط والصور والخيارات.");
- if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("أدخل اسم قسم واضحًا من ١ إلى ٤٨ حرفًا.");
- if(!parsed.success)return error("راجعي الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
+  return error("يرجى مراجعة الإعدادات وأرقام التواصل وروابط الصور والأزرار وأسعار الشحن.");
+ if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="value"))return error("يرجى مراجعة بيانات المنتج والأسعار والرابط والصور والخيارات.");
+ if(!parsed.success&&parsed.error.issues.some(issue=>issue.path[0]==="name"))return error("يلزم اسم قسم واضح من ١ إلى ٤٨ حرفًا.");
+ if(!parsed.success)return error("يرجى مراجعة الحقول والأسعار وأرقام الموبايل وعنوان إنستا باي.");
  const a=parsed.data;
  if(a.type==="saveProduct"||a.type==="productAction"){
   const current=await db.readSettings();
-  const conflict=()=>error("تغيّرت بيانات المتجر. حدّث الصفحة ثم أعد المحاولة.",409);
+  const conflict=()=>error("تغيّرت بيانات المتجر. يرجى تحديث الصفحة ثم إعادة المحاولة.",409);
   if(current.revision!==a.revision)return conflict();
   const {products,categories}=await db.store(Promise.resolve(current),true);
   const ids=new Set(products.map(p=>p.id));
   if(a.type==="saveProduct"){
    const p=a.value;
-   if(!categories.some(c=>c.id===p.category))return error("اختر قسمًا موجودًا.");
+   if(!categories.some(c=>c.id===p.category))return error("يرجى اختيار قسم موجود.");
    if(ids.has(p.id)===a.create)return conflict();
    const issue=productProblem(p,products);
    if(issue)return error(issue);
@@ -84,15 +84,15 @@ async function handlePOST(req:Request){
  }
  if(a.type==="settings"||a.type==="category"||a.type==="moveCategory"||a.type==="deleteCategory"||a.type==="inventory"){
   const current=await db.readSettings();
-  const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. حدّث الصفحة وحاول من جديد.",409);
+  const conflict=()=>error("تغيّرت الأقسام أو الإعدادات من نافذة أخرى. يرجى تحديث الصفحة وإعادة المحاولة.",409);
   if(a.revision!==current.revision)return conflict();
   if(a.type==="inventory"){
    const {products}=await db.store(Promise.resolve(current),true);
    const ids=new Set(products.map(p=>p.id));
    const inventory=new Map(Object.entries(current.data.inventory??{}));
    for(const {id,quantity} of a.changes){
-    if(!ids.has(id))return error("أحد المنتجات غير موجود. حدّث البيانات وحاول مرة أخرى.",409);
-    if(variantSum(products.find(p=>p.id===id)?.details?.variants??[])!==undefined)return error("عدّل كمية المتغيرات من نموذج المنتج.");
+    if(!ids.has(id))return error("أحد المنتجات غير موجود. يرجى تحديث البيانات وإعادة المحاولة.",409);
+    if(variantSum(products.find(p=>p.id===id)?.details?.variants??[])!==undefined)return error("تعديل كمية المتغيرات متاح في نموذج المنتج.");
     if(quantity===null)inventory.delete(id);
     else inventory.set(id,quantity);
    }
@@ -105,7 +105,7 @@ async function handlePOST(req:Request){
    const merged={...current.publicData.settings,...a.value};
    const regions=new Set(merged.shippingRegions??[]);
    if([...(merged.disabledRegions??[]),...Object.keys(merged.shippingRates??{})].some(name=>!regions.has(name)))
-    return error("راجعي قائمة المحافظات وأسعار التوصيل، ثم حاولي مرة أخرى.");
+    return error("يرجى مراجعة قائمة المحافظات وأسعار التوصيل ثم إعادة المحاولة.");
    const saved=await db.saveSettings(current,a.value);
    return saved?json(saved):conflict();
   }
@@ -114,7 +114,7 @@ async function handlePOST(req:Request){
   if(a.id!==undefined&&!categories.some(c=>c.id===a.id))return error("القسم غير موجود.",404);
   if(a.type==="moveCategory"){
    const from=categories.findIndex(c=>c.id===a.id),to=categories.findIndex(c=>c.id===a.target);
-   if(to<0||from===to)return error("اختر قسمًا آخر لتغيير الترتيب.");
+   if(to<0||from===to)return error("يرجى اختيار قسم آخر لتغيير الترتيب.");
    // Swap the two visible slots in one revision, even under a search filter.
    const slots=categories.map(c=>c.sort??c.id);
    const ordered=categories.slice();
@@ -122,8 +122,8 @@ async function handlePOST(req:Request){
    const tied=new Set(slots).size!==slots.length;
    categories=ordered.map((c,i)=>({...c,sort:tied?i:slots[i]}));
   }else if(a.type==="deleteCategory"){
-   if(categories.some(c=>c.parent===a.id))return error("انقل الأقسام الفرعية قبل حذف القسم الرئيسي.",409);
-   if(await db.categoryInUse(a.id))return error("انقل كل منتجات القسم، بما فيها المخفية، إلى قسم آخر قبل الحذف.",409);
+   if(categories.some(c=>c.parent===a.id))return error("يلزم نقل الأقسام الفرعية قبل حذف القسم الرئيسي.",409);
+   if(await db.categoryInUse(a.id))return error("يلزم نقل كل منتجات القسم، بما فيها المخفية، إلى قسم آخر قبل الحذف.",409);
    categories=categories.filter(c=>c.id!==a.id);
   }else{
    if(categories.some(c=>c.id!==a.id&&normalize(c.name)===normalize(a.name)))return error("اسم القسم مستخدم بالفعل.",409);
@@ -134,11 +134,11 @@ async function handlePOST(req:Request){
    const active=a.active??old?.active??true;
    const slug=a.slug===undefined?old?.slug??String(id):slugify(a.slug)||String(id);
    if((/^\d+$/.test(slug)&&slug!==String(id))||categories.some(c=>c.id!==id&&c.slug===slug))
-    return error("رابط القسم محجوز. اختر رابطًا آخر.",409);
+    return error("رابط القسم محجوز. يرجى اختيار رابط آخر.",409);
    if(parent!=null){
     const root=categories.find(c=>c.id===parent);
-    if(!root||root.parent!=null||parent===id||categories.some(c=>c.parent===id))return error("اختر قسمًا رئيسيًا صالحًا.");
-    if(active&&root.active===false)return error("أظهر القسم الرئيسي أولاً.");
+    if(!root||root.parent!=null||parent===id||categories.some(c=>c.parent===id))return error("يرجى اختيار قسم رئيسي صالح.");
+    if(active&&root.active===false)return error("يلزم إظهار القسم الرئيسي أولًا.");
    }
    const entry={id,name:a.name,parent,slug,active,sort:a.sort??old?.sort??id,
     image:a.image??old?.image,description:a.description??old?.description,featured:a.featured??old?.featured};
@@ -149,16 +149,16 @@ async function handlePOST(req:Request){
  }
  if(a.type==="product"){
   const {publicData}=await db.readSettings();
-  if(!publicData.categories.some(c=>c.id===a.value.category))return error("القسم غير متاح. حدّث الصفحة واختر قسمًا آخر.",409);
+  if(!publicData.categories.some(c=>c.id===a.value.category))return error("القسم غير متاح. يرجى تحديث الصفحة واختيار قسم آخر.",409);
   const row=await db.product(a.value,a.create);
   return row?json(row):invalid();
  }
  const order=await db.status(a.id);
  if(!order||!(a.status in states))return invalid();
  const payment=a.paid && order.method!=="card"?"paid":order.payment;
- if(order.method!=="cod" && payment!=="paid" && !["new","cancelled"].includes(a.status))return error("راجعي وصول المبلغ أولًا قبل تأكيد الطلب.");
+ if(order.method!=="cod" && payment!=="paid" && !["new","cancelled"].includes(a.status))return error("يرجى التأكد من وصول المبلغ قبل تأكيد الطلب.");
  const row=await db.update(a.id,a.status,order.payment,a.paid && order.method!=="card");
- return row?json(row):error("تغيّرت حالة الدفع. حدّثي القائمة.",409);
+ return row?json(row):error("تغيّرت حالة الدفع. يرجى تحديث القائمة.",409);
 }
 
 export const GET=withDatabase(handleGET);

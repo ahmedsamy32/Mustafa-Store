@@ -69,7 +69,7 @@ export function throttle(req:Request,scope:Scope,now=Date.now()){
  buckets.set(bucket,count);
  if(count<=perMinute[scope])return null;
  if(count===perMinute[scope]+1)console.warn("Request limit reached",scope);
- return Response.json({error:"طلبات كثيرة. انتظر قليلًا ثم أعد المحاولة."},{
+ return Response.json({error:"طلبات كثيرة. يرجى الانتظار قليلًا ثم إعادة المحاولة."},{
   status:429,headers:{"Retry-After":String(Math.ceil((60000-now%60000)/1000)),"Cache-Control":"private, no-store"}
  });
 }

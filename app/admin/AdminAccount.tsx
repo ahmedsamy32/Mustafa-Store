@@ -40,13 +40,13 @@ export function AdminAccount({busy,pending,success}:{busy:boolean;pending:(v:boo
  },[retry]);
  async function update(action:"email"|"password"){
   if(busy||!profile)return;
-  if(!current)return fail("أدخل كلمة المرور الحالية لتأكيد هويتك.");
+  if(!current)return fail("كلمة المرور الحالية مطلوبة لتأكيد الهوية.");
   if(action==="email"){
-   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))return fail("أدخل بريدًا إلكترونيًا صحيحًا.");
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))return fail("يرجى إدخال بريد إلكتروني صحيح.");
   }else{
-   if(password.length<8||!password.trim())return fail("اكتب كلمة مرور من 8 أحرف على الأقل.");
+   if(password.length<8||!password.trim())return fail("الحد الأدنى لكلمة المرور 8 أحرف.");
    if(password!==confirmation)return fail("تأكيد كلمة المرور غير مطابق.");
-   if(password===current)return fail("اختر كلمة مرور مختلفة عن الحالية.");
+   if(password===current)return fail("يجب أن تختلف كلمة المرور الجديدة عن الحالية.");
   }
   pending(true);fail("");
   try{
@@ -55,7 +55,7 @@ export function AdminAccount({busy,pending,success}:{busy:boolean;pending:(v:boo
    setProfile(account);
    if(action==="email")setEmail("");
    setPassword("");confirm("");
-   success(action==="password"?"تم تحديث كلمة المرور.":account.pendingEmail?"أُرسل طلب التأكيد. راجع بريدك الإلكتروني.":"تم تحديث بريد المالك.");
+   success(action==="password"?"تم تحديث كلمة المرور.":account.pendingEmail?"أُرسل طلب التأكيد. يرجى مراجعة البريد الإلكتروني.":"تم تحديث بريد المالك.");
   }catch(e){fail((e as Error).message)}
   finally{setCurrent("");pending(false)}
  }
@@ -63,7 +63,7 @@ export function AdminAccount({busy,pending,success}:{busy:boolean;pending:(v:boo
  return <form className="account-form" autoComplete="off" onSubmit={e=>e.preventDefault()}>
   <fieldset disabled={busy}>
    <div className="account-id"><ShieldCheck size={22}/><div><small>حساب المالك الحالي</small><strong dir="ltr">{profile.email}</strong></div></div>
-   {profile.pendingEmail&&<p role="status" className="prefs-notice">تغيير البريد إلى <bdi dir="ltr">{profile.pendingEmail}</bdi> بانتظار التأكيد. راجع صندوقي البريد الحالي والجديد.</p>}
+   {profile.pendingEmail&&<p role="status" className="prefs-notice">تغيير البريد إلى <bdi dir="ltr">{profile.pendingEmail}</bdi> بانتظار التأكيد. يرجى مراجعة صندوقي البريد الحالي والجديد.</p>}
    <input type="hidden" autoComplete="username" value={profile.email}/>
    <PasswordField label="كلمة المرور الحالية" name="currentPassword" value={current} change={setCurrent}/>
    <p className="prefs-help">مطلوبة قبل تغيير البريد أو كلمة المرور. تتم المصادقة عبر Supabase Auth.</p>

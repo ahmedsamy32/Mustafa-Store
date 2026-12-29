@@ -9,7 +9,7 @@ const input=z.object({
  saved:z.boolean(),
  accountId:z.string().uuid()
 }).strict();
-const login=()=>error("سجّل الدخول لحفظ منتجاتك المفضلة والوصول إليها في أي وقت",401);
+const login=()=>error("يرجى تسجيل الدخول لحفظ المنتجات المفضلة والوصول إليها في أي وقت",401);
 
 export const GET=withCustomer("wishlist",async(_req,session)=>{
  if(!session)return login();
@@ -25,7 +25,7 @@ export const POST=withCustomer("wishlist",async(req,session)=>{
  const result=input.safeParse(body.data);
  if(!result.success)return invalid();
  const {productId,saved,accountId}=result.data;
- if(accountId!==customer.id)return error("تغيّر الحساب. حدّثي الصفحة ثم حاولي مرة أخرى.",409);
+ if(accountId!==customer.id)return error("تغيّر الحساب. يرجى تحديث الصفحة ثم إعادة المحاولة.",409);
  if(saved){
   const {products}=await db.store();
   if(!products.some(p=>p.id===productId&&p.shown))return error("المنتج غير متاح حاليًا.",404);

@@ -34,7 +34,7 @@ function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
    <a href="/" aria-label="الصفحة الرئيسية"><Brand name={storeName}/></a>
    <div className="owner-title"><LockKeyhole size={22}/><h1>لوحة إدارة المتجر</h1></div>
    {mode==="supabase"?<>
-    <p className="muted">سجّل الدخول بحساب المالك لإدارة المنتجات والطلبات.</p>
+    <p className="muted">إدارة المنتجات والطلبات تتطلب تسجيل الدخول بحساب المالك.</p>
     <form onSubmit={submit}>
      <label>البريد الإلكتروني<input name="email" type="email" autoComplete="username" dir="ltr" placeholder="name@example.com" maxLength={254} required/></label>
      <label htmlFor="owner-password">كلمة المرور</label>
@@ -57,7 +57,7 @@ export default function Admin(){
  const [tab,choose]=useState(0),[saved,notify]=useState("");
  const [edited,setEdited]=useState(false);
  function discardSettings(){
-  return tab!==3||!edited||window.confirm("لديك تغييرات في إعدادات المتجر لم تُحفظ. هل تريد تجاهلها؟");
+  return tab!==3||!edited||window.confirm("توجد تغييرات غير محفوظة في إعدادات المتجر. هل يتم تجاهلها؟");
  }
  const [inventory,setInventory]=useState<Inventory>({});
  async function reload(){

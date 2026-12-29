@@ -74,11 +74,11 @@ export default function Products({store,inventory,busy,updated}:Props){
  return <section className="manage-products" aria-label="إدارة المنتجات">
   <div className="catalog-top">
    <h3>المنتجات <span>({products.length})</span></h3>
-   <div className="order-search"><Search size={18}/><input type="search" placeholder="ابحث بالاسم أو القسم أو رمز SKU" aria-label="البحث في المنتجات" value={query}
+   <div className="order-search"><Search size={18}/><input type="search" placeholder="بحث بالاسم أو القسم أو رمز SKU" aria-label="البحث في المنتجات" value={query}
     onChange={e=>{select([]);search(e.target.value)}}/>{query&&<button aria-label="مسح البحث" onClick={()=>{select([]);search("")}}><X size={16}/></button>}</div>
    <button className="primary" disabled={locked||!categories.length} onClick={create}><Plus size={18}/>إضافة منتج</button>
   </div>
-  {!categories.length&&<p className="muted">أضف قسمًا من تبويب الأقسام أولًا.</p>}
+  {!categories.length&&<p className="muted">يلزم إضافة قسم من تبويب الأقسام أولًا.</p>}
   <div className="catalog-filters">
    <Select aria-label="تصفية حسب القسم" value={category} onChange={e=>{select([]);choose(e.target.value)}}><option value="">كل الأقسام</option>
     {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select>

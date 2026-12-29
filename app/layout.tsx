@@ -9,7 +9,7 @@ export async function generateMetadata():Promise<Metadata>{
  const href=storeIcon(data?.publicData.settings.logo);
  return {
   title: storeName+" | متجر الإكسسوارات",
-  description: "اكتشفي تشكيلة من الحُلي والشنط والساعات والنظارات وإكسسوارات الشعر والموبايل.",
+  description: "تشكيلة من الحُلي والشنط والساعات والنظارات وإكسسوارات الشعر والموبايل.",
   icons:{icon:href,apple:href},
   referrer:"no-referrer"
  };

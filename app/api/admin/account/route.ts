@@ -14,7 +14,7 @@ const changes=z.discriminatedUnion("action",[
 export async function GET(req:Request){
  try{
   const account=await ownerProfile(req);
-  return account?json(account):error("سجّل الدخول بحساب المالك.",403);
+  return account?json(account):error("يلزم تسجيل الدخول بحساب المالك.",403);
  }catch{return error("تعذّر تحميل حساب المالك.",503)}
 }
 export async function POST(req:Request){
@@ -24,11 +24,11 @@ export async function POST(req:Request){
  const input=await readJson(req,8192);
  if(input instanceof Response)return input;
  const result=changes.safeParse(input.data);
- if(!result.success)return error("أدخل كلمة المرور الحالية وتحقّق من الحقول الجديدة.");
+ if(!result.success)return error("يرجى إدخال كلمة المرور الحالية والتحقق من الحقول الجديدة.");
  const fields=result.data;
  if(fields.action==="password"){
   if(fields.password!==fields.confirmation)return error("تأكيد كلمة المرور غير مطابق.");
-  if(!fields.password.trim()||fields.password===fields.currentPassword)return error("اختر كلمة مرور جديدة مختلفة عن الحالية.");
+  if(!fields.password.trim()||fields.password===fields.currentPassword)return error("يجب أن تختلف كلمة المرور الجديدة عن الحالية.");
  }
  try{
   const saved=await updateAccount(req,fields);
@@ -36,5 +36,5 @@ export async function POST(req:Request){
   const response=json({email:saved.email,pendingEmail:saved.pendingEmail});
   response.headers.set("Set-Cookie",saved.cookie);
   return response;
- }catch{return error("تعذّر تأكيد التحديث من خدمة تسجيل الدخول. تحقّق من حسابك قبل إعادة المحاولة.",503)}
+ }catch{return error("تعذّر تأكيد التحديث من خدمة تسجيل الدخول. يرجى التحقق من الحساب قبل إعادة المحاولة.",503)}
 }

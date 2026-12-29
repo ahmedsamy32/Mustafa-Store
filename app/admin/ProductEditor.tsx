@@ -37,7 +37,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
  function addImages(files:File[]){
   if(!files.length)return;
   if(media.length+files.length>13)return alert("يمكن إضافة صورة رئيسية و١٢ صورة أخرى.");
-  if(files.some(file=>!file.type.startsWith("image/")||file.size>16000000))return alert("اختر صورًا بحجم أقل من ١٦ ميجابايت للملف.");
+  if(files.some(file=>!file.type.startsWith("image/")||file.size>16000000))return alert("يجب أن يكون حجم كل صورة أقل من ١٦ ميجابايت.");
   alert("");
   update([...media,...files.map(file=>{
    const url=URL.createObjectURL(file);
@@ -64,15 +64,15 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
   const data=new FormData(e.currentTarget);
   const text=(key:string)=>String(data.get(key)??"").trim();
   const number=(key:string)=>parseNumber(text(key));
-  if(!media.length)return alert("اختر الصورة الرئيسية للمنتج.");
+  if(!media.length)return alert("الصورة الرئيسية للمنتج مطلوبة.");
   if(tokens(text("tags")).length>40||tokens(text("tags")).some(t=>t.length>50))return alert("الحد الأقصى ٤٠ وسمًا و٥٠ حرفًا لكل وسم.");
-  if(options.some(option=>option.values.some(v=>v.length>48)))return alert("اكتب حتى ٤٨ حرفًا لكل قيمة من قيم الخيار.");
+  if(options.some(option=>option.values.some(v=>v.length>48)))return alert("الحد الأقصى لكل قيمة من قيم الخيار ٤٨ حرفًا.");
   if(number("old")&&Number(text("old"))<=Number(sale))return alert("السعر قبل الخصم لازم يكون أكبر من سعر البيع.");
-  if(!rows)return alert("اختر حتى ١٠٠ تركيبة من المتغيرات.");
-  if(choices.some(c=>!!c.name.trim()!==!!tokens(c.content).length))return alert("اكتب اسم الخيار وقيمه أو احذف الخيار غير المكتمل.");
-  if(new Set(options.map(o=>o.name)).size!==options.length)return alert("استخدم اسمًا مختلفًا لكل خيار.");
-  if(text("video")&&!/^https?:\/\//i.test(text("video")))return alert("استخدم رابط فيديو يبدأ بـ https أو http.");
-  if(slug&&!slugify(slug))return alert("اكتب رابطًا يحتوي على حروف أو أرقام.");
+  if(!rows)return alert("الحد الأقصى ١٠٠ تركيبة من المتغيرات.");
+  if(choices.some(c=>!!c.name.trim()!==!!tokens(c.content).length))return alert("يرجى إدخال اسم الخيار وقيمه أو حذف الخيار غير المكتمل.");
+  if(new Set(options.map(o=>o.name)).size!==options.length)return alert("يجب أن يكون لكل خيار اسم مختلف.");
+  if(text("video")&&!/^https?:\/\//i.test(text("video")))return alert("يجب أن يبدأ رابط الفيديو بـ https أو http.");
+  if(slug&&!slugify(slug))return alert("يجب أن يحتوي الرابط على حروف أو أرقام.");
   wait(true);alert("");
   try{
    const photos:string[]=[];
@@ -95,14 +95,14 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     description:text("description"),shown:text("status")==="shown",recent:data.has("recent"),photo:photos[0],details};
    report("جارٍ حفظ المنتج…");
    const result=await request("admin",{type:"saveProduct",value,create,revision:store.revision,quantity:sum??parseNumber(qty)??null});
-   if(!result.store?.products?.some((item:Product)=>item.id===p.id))throw Error("لم يتأكد حفظ المنتج. حدّث الصفحة قبل إعادة المحاولة.");
+   if(!result.store?.products?.some((item:Product)=>item.id===p.id))throw Error("تعذّر تأكيد حفظ المنتج. يرجى تحديث الصفحة قبل إعادة المحاولة.");
    done(result);
   }catch(err){alert((err as Error).message)}finally{wait(false);report("")}
  }
  return <Modal title={mode==="duplicate"?"نسخ المنتج":create?"إضافة منتج":"تعديل المنتج"} close={()=>{if(!busy)close()}} size="product-drawer">
   <form onSubmit={submit} className="product-form">
    <fieldset disabled={busy} className="editor-fields">
-    {mode==="duplicate"&&<p className="muted">تُحفظ النسخة كمسودة برمز جديد. أدخل كمياتها قبل العرض.</p>}
+    {mode==="duplicate"&&<p className="muted">تُحفظ النسخة كمسودة برمز جديد. يلزم إدخال الكميات قبل العرض.</p>}
     <section className="editor-box">
      <h3><FileText/>المعلومات الأساسية</h3>
      <div className="editor-pair">
@@ -141,7 +141,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
       {media.length<13&&<label className="image-pick"><Camera size={24}/>{media.length?"إضافة صور":"صورة رئيسية *"}
        <input type="file" multiple accept="image/*" onChange={e=>{addImages(Array.from(e.target.files??[]));e.target.value=""}}/></label>}
      </div>
-     <small>{media.length?"الصورة الأولى هي الغلاف. استخدم الأسهم للترتيب أو «تثبيت» لاختيار الغلاف.":"اختر صورة رئيسية وحتى ١٢ صورة إضافية. الحد الأقصى ١٦ ميجابايت لكل صورة."}</small>
+     <small>{media.length?"الصورة الأولى هي الغلاف. الأسهم لتغيير الترتيب و«تثبيت» لاختيار الغلاف.":"يمكن إضافة صورة رئيسية وحتى ١٢ صورة إضافية. الحد الأقصى ١٦ ميجابايت لكل صورة."}</small>
      <label>رابط فيديو<input type="url" dir="ltr" name="video" maxLength={900} placeholder="https://" defaultValue={d.video}/></label>
     </section>
     <section className="editor-box">
@@ -162,7 +162,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
       <label>الكمية المتوفرة<input type="number" dir="ltr" min="0" max="9999999" name="quantity" readOnly={sum!==undefined} value={sum??qty} onChange={e=>setQty(e.target.value)} placeholder="غير مسجّلة"/></label>
       <label>حد التنبيه<input name="threshold" type="number" dir="ltr" min="0" max="9999999" defaultValue={d.threshold} placeholder="5"/></label>
      </div>
-     <small>{sum!==undefined?"الكمية محسوبة من مجموع كميات المتغيرات. ":""}الجرد يدوي. اترك الكمية فارغة إذا كانت غير معروفة.</small>
+     <small>{sum!==undefined?"الكمية محسوبة من مجموع كميات المتغيرات. ":""}الجرد يدوي. يمكن ترك الكمية فارغة إذا كانت غير معروفة.</small>
      <label className="editor-check"><input type="checkbox" name="backorder" defaultChecked={d.backorder}/>السماح بالبيع عند نفاد المخزون</label>
     </section>
     <section className="editor-box">
@@ -174,7 +174,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
      </div>)}
      <datalist id="choice-names">{["اللون","المقاس","الخامة"].map(name=><option key={name} value={name}/>)}</datalist>
      {choices.length<3&&<button className="add-choice" type="button" onClick={()=>configure([...choices,{name:"",content:""}])}><Plus size={16}/>إضافة خيار</button>}
-     {!rows&&<p className="error">تجاوزت ١٠٠ تركيبة. قلّل عدد القيم.</p>}
+     {!rows&&<p className="error">عدد التركيبات أكبر من ١٠٠. يرجى تقليل عدد القيم.</p>}
      {!!active.length&&<div className="variants-scroll"><table className="variants">
       <thead><tr><th>التركيبة</th><th>السعر</th><th>الكمية</th><th>SKU</th></tr></thead>
       <tbody>{active.map(v=>{

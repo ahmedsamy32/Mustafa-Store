@@ -71,7 +71,7 @@ export function HeroEditor({slides,onChange,busy,onUploading}:Props){
  }
  async function pick(file:File){
   if(!file.type.startsWith("image/")||file.size>16000000){
-   fail("اختر صورة لا يتجاوز حجمها 16 ميجابايت.");return;
+   fail("يرجى اختيار صورة لا يتجاوز حجمها 16 ميجابايت.");return;
   }
   fail("");onUploading(true);
   try{
@@ -80,7 +80,7 @@ export function HeroEditor({slides,onChange,busy,onUploading}:Props){
    if(!image||!heroImageAllowed(image))throw new Error("تعذّر تأكيد رفع الصورة.");
    change({image});
   }catch(err){
-   fail(err instanceof Error&&/[\u0600-\u06ff]/.test(err.message)?err.message:"تعذّر رفع الصورة. جرّب ملف صورة آخر.");
+   fail(err instanceof Error&&/[\u0600-\u06ff]/.test(err.message)?err.message:"تعذّر رفع الصورة. يرجى اختيار صورة أخرى.");
   }finally{
    setPreview("");onUploading(false);
   }
@@ -127,8 +127,8 @@ export function HeroEditor({slides,onChange,busy,onUploading}:Props){
      <input type="text" inputMode="url" name="heroImage" dir="ltr" maxLength={2048} autoComplete="off" placeholder="https://"
       value={slide.image} aria-invalid={!validImage} onChange={e=>change({image:e.target.value.trim()})}/>
     </label>
-    {validImage?<small>ارفع صورة أفقية أو الصق رابط صورة مباشرًا. اتركه فارغًا لاستخدام الصورة الافتراضية.</small>:
-     <p className="error" role="alert">أدخل رابط صورة آمنًا يبدأ بـ https://</p>}
+    {validImage?<small>يمكن رفع صورة أفقية أو لصق رابط مباشر. تظهر الصورة الافتراضية عند ترك الحقل فارغًا.</small>:
+     <p className="error" role="alert">يجب أن يبدأ رابط الصورة بـ https://</p>}
    </div>
    <div className="hero-edit-fields">
     <label>العنوان الرئيسي
@@ -138,14 +138,14 @@ export function HeroEditor({slides,onChange,busy,onUploading}:Props){
      <textarea name="heroSubtitle" dir="auto" rows={2} maxLength={200} value={slide.subtitle} onChange={e=>change({subtitle:e.target.value})}/>
     </label>
     <label>نص الزر
-     <input name="heroCta" dir="auto" maxLength={60} value={slide.cta} placeholder="تسوّقي الآن" onChange={e=>change({cta:e.target.value})}/>
+     <input name="heroCta" dir="auto" maxLength={60} value={slide.cta} placeholder="التسوّق الآن" onChange={e=>change({cta:e.target.value})}/>
     </label>
     <label>رابط الزر
      <input type="text" name="heroHref" dir="ltr" inputMode="url" maxLength={2048} autoComplete="off" value={slide.href}
       aria-invalid={invalidLink} placeholder="/products" onChange={e=>change({href:e.target.value.trim()})}/>
     </label>
-    {invalidLink?<p className="error" role="alert">أدخل مسارًا داخل المتجر أو رابطًا يبدأ بـ https://</p>:
-     <small className={invalidButton?"hero-edit-hint":""}>أدخل نص الزر ورابطه معًا أو اترك الحقلين فارغين لإخفائه.</small>}
+    {invalidLink?<p className="error" role="alert">يلزم مسار داخل المتجر أو رابط يبدأ بـ https://</p>:
+     <small className={invalidButton?"hero-edit-hint":""}>يظهر الزر عند إدخال النص والرابط معًا. لإخفائه، يُترك الحقلان فارغين.</small>}
    </div>
   </div>
  </fieldset>;

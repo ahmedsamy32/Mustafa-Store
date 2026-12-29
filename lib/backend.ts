@@ -3,14 +3,14 @@ import {env} from "cloudflare:workers";
 import {storeName,type Store} from "./catalog";
 export const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 export const error=(error:string,status=400)=>json({error},status);
-export const invalid=()=>error("راجعي البيانات ثم حاولي مرة أخرى.");
+export const invalid=()=>error("يرجى مراجعة البيانات ثم إعادة المحاولة.");
 export const db=database(env);
 export function withDatabase(handler:(req:Request)=>Promise<Response>){
  return async (req:Request)=>{
   try{return await handler(req)}catch(e){
    if(e instanceof DatabaseError && e.code==="23505")return error("الرقم مسجّل بالفعل ببيانات أخرى.",409);
    console.error("Store request failed",e instanceof DatabaseError?e.code:"UNAVAILABLE");
-   return error("تعذّر تأكيد العملية مع قاعدة البيانات. راجعي الاتصال وحاولي مرة أخرى.",503);
+   return error("تعذّر تأكيد العملية مع قاعدة البيانات. يرجى التحقق من الاتصال وإعادة المحاولة.",503);
   }
  };
 }

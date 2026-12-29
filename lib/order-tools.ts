@@ -33,7 +33,7 @@ export function searchOrders(orders:Order[],query:string){
 }
 
 export const destination=(o:Order)=>[o.customer.region,o.customer.city].filter(Boolean).join("، ");
-export const defaultMessage="أهلًا {name}، حالة طلبك رقم #{order} حاليًا «{status}».";
+export const defaultMessage="أهلًا {name}، حالة الطلب رقم #{order} حاليًا «{status}».";
 export function orderMessage(template:string|undefined,fields:Record<"name"|"order"|"status",string>){
  return (template?.trim()||defaultMessage).replace(/\{(name|order|status)\}/g,(_,field:keyof typeof fields)=>fields[field]);
 }

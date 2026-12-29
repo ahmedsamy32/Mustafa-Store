@@ -19,7 +19,7 @@ const input=z.object({
  items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}(?:~[a-f0-9-]{36})?$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
 });
 export const GET=withCustomer("tracking",async(req,session)=>{
- if(!session)return error("يرجى تسجيل الدخول لمتابعة طلباتك ومشاهدة الطلبات السابقة",401);
+ if(!session)return error("يرجى تسجيل الدخول لمتابعة الطلبات وعرض الطلبات السابقة",401);
  const id=new URL(req.url).searchParams.get("id");
  if(!id||!z.string().uuid().safeParse(id).success)return invalid();
  const order=await db.customerStatus(session.customer.id,id);
@@ -32,24 +32,24 @@ export const GET=withCustomer("tracking",async(req,session)=>{
 });
 
 export const POST=withCustomer("checkout",async(req,session)=>{
- if(!session)return error("سجّلي الدخول لإتمام الطلب. سلتكِ محفوظة.",401);
+ if(!session)return error("يرجى تسجيل الدخول لإتمام الطلب. محتويات السلة محفوظة.",401);
  const account=session.customer;
  const body=await readJson(req,35000);
  if(body instanceof Response)return body;
  const result=input.safeParse(body.data);
- if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
+ if(!result.success)return error("يرجى مراجعة الاسم ورقم الموبايل المصري والعنوان والكميات.");
  // The client ID only detects tab/account switches. Ownership always comes from Auth.
  if(account.id!==result.data.accountId)
-  return error("تغيّر الحساب. حدّثي الصفحة وراجعي بيانات التوصيل قبل إتمام الطلب.",409);
+  return error("تغيّر الحساب. يرجى تحديث الصفحة ومراجعة بيانات التوصيل قبل إتمام الطلب.",409);
  const {id,customer,method,items,total,reference,revision}=result.data;
  const snapshot=db.readSettings();
  const [store,current]=await Promise.all([getStore(snapshot,true),snapshot]);
  const {settings}=store;
- if(settings.ordersOpen===false)return error("استقبال الطلبات الجديدة متوقف مؤقتًا. حاولي لاحقًا.",409);
- const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
+ if(settings.ordersOpen===false)return error("استقبال الطلبات الجديدة متوقف مؤقتًا. يرجى المحاولة لاحقًا.",409);
+ const changed=()=>error("تغيّر السعر أو التوافر. يرجى تحديث الصفحة ومراجعة السلة.",409);
  if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
- if(!customer.region)return error("اختاري محافظة التوصيل.");
- if(!activeRegions(settings).includes(customer.region))return error("التوصيل غير متاح لهذه المحافظة حاليًا. حدّثي الصفحة لاختيار محافظة أخرى.",409);
+ if(!customer.region)return error("يرجى اختيار محافظة التوصيل.");
+ if(!activeRegions(settings).includes(customer.region))return error("التوصيل غير متاح لهذه المحافظة حاليًا. يرجى تحديث الصفحة لاختيار محافظة أخرى.",409);
  const categories=new Set(visibleCategories(store.categories).map(c=>c.id));
  const lines:Line[]=[];
  const totals=new Map<string,number>();
@@ -72,16 +72,16 @@ export const POST=withCustomer("checkout",async(req,session)=>{
  const {shipping,fee}=delivery(settings,method,customer.region,subtotal);
  if(total!==subtotal+shipping+fee)return changed();
  const manual=method==="instapay"||method==="cash";
- if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
- if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("راجعي البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
+ if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("يرجى إدخال رقم العملية الموجود في إيصال التحويل.");
+ if(method==="card"&&(!store.cardReady||!settings.cards||!z.string().email().safeParse(customer.email).success))return error("يرجى التحقق من البريد الإلكتروني وتوافر خدمة الدفع بالبطاقة.");
  const order:Order&{customer_id:string}={customer_id:account.id,id,created:Date.now(),customer,items:lines,shipping,cod_fee:fee,total,method,reference:manual?reference:"",payment:manual?"review":"pending",status:"new"};
  if(method==="card"){
-  if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. راجعي حالة الطلب.",409);
+  if(await db.status(id))return error("سُجّل طلب بهذا الرقم من قبل. يرجى مراجعة حالة الطلب.",409);
   try{
    const {gateway,url}=await startPayment(order);
    const saved=await db.insert({...order,gateway_order:gateway});
    return paymentResponse(json({...saved,url}),session.sid,saved.id);
-  }catch{return error("تعذّر بدء الدفع بالبطاقة. حاولي لاحقًا أو اختاري الدفع عند الاستلام.",502)}
+  }catch{return error("تعذّر بدء الدفع بالبطاقة. يمكن المحاولة لاحقًا أو اختيار الدفع عند الاستلام.",502)}
  }
  return json(await db.insert(order));
 });

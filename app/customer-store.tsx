@@ -57,7 +57,7 @@ export function useWishlist(userId:string|undefined,expire:()=>void){
    if(current!==version.current)return;
    const status=(err as {status?:number}).status;
    if(status===401||status===409)expire();
-   else fail("تعذّر تحديث المفضلة. حاولي مرة أخرى.");
+   else fail("تعذّر تحديث المفضلة. يرجى إعادة المحاولة.");
   }finally{if(current===version.current)wait(false)}
  }
  return {ids:active?.ids??[],busy,loading:!!userId&&!active&&!error,error,toggle,reload:()=>retry(n=>n+1)};
@@ -65,7 +65,7 @@ export function useWishlist(userId:string|undefined,expire:()=>void){
 
 export function WishlistLogin(){
  return <div className="wishlist-login">
-  <Heart size={32}/><p>سجّل الدخول لحفظ منتجاتك المفضلة والوصول إليها في أي وقت</p>
+  <Heart size={32}/><p>يرجى تسجيل الدخول لحفظ المنتجات المفضلة والوصول إليها في أي وقت</p>
   <a className="primary" href="/account">تسجيل الدخول</a>
  </div>;
 }
@@ -100,7 +100,7 @@ export function OrderTracking({id,expire,paid}:{id:string;expire:()=>void;paid:(
    <div className="pair">حالة الطلب<b>{states[order.status]}</b></div>
    <div className="pair">{methods[order.method]}<b>{payments[order.payment]}</b></div>
    <div className="pair">الإجمالي<b>{money(order.total)}</b></div>
-   {order.method==="card"&&order.payment==="pending"&&<p>في انتظار تأكيد Paymob. لا تعيدي الدفع أثناء المراجعة.</p>}
+   {order.method==="card"&&order.payment==="pending"&&<p>في انتظار تأكيد Paymob. يرجى عدم تكرار الدفع أثناء المراجعة.</p>}
   </>:<p role="status">{failed?"تعذر الوصول للطلب.":"جارٍ استرجاع حالة الطلب…"}</p>}
  </div>;
 }

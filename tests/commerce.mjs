@@ -419,7 +419,7 @@ assert.equal(tables.mustafa_orders.length,previousCount);
 assert.equal((await tracking(body.id,sessionCookie)).status,200);
 console.log("PASS | storefront identity, disabled delivery, server subtotal threshold, separate COD fee, paused orders and tracking");
 
-const slide={image:"/images/hero.webp",title:"عروض اليوم",subtitle:"تشكيلة جديدة",cta:"تسوّقي الآن",href:"/products?view=sale"};
+const slide={image:"/images/hero.webp",title:"عروض اليوم",subtitle:"تشكيلة جديدة",cta:"التسوّق الآن",href:"/products?view=sale"};
 const secondSlide={...slide,image:"https://images.example.test/banner.png",title:"اختياراتنا",cta:"",href:""};
 const saveSlides=heroSlides=>modify({type:"settings",value:{...prefs,heroSlides}});
 const settingsRow=tables.mustafa_settings[0];
