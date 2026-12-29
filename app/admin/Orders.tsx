@@ -2,7 +2,7 @@
 import {useMemo,useRef,useState} from "react";
 import {PrintButton} from "./printing";
 import {Check,ChevronDown,Copy,Download,MapPin,MessageCircle,Package,Phone,Printer,Save,Search,X} from "lucide-react";
-import {storeIcon,methods,numberOf,payments,request,type Order} from "@/lib/catalog";
+import {methods,numberOf,payments,request,type Order} from "@/lib/catalog";
 import {contactText,destination,dateOf,orderLabels,ordersCsv,payLabels,searchOrders,timeOf,whatsapp,type Filter} from "@/lib/order-tools";
 import {Brand,Modal,OrderProduct,Select} from "../ui";
 
@@ -40,7 +40,7 @@ function Invoice({order:o,store,logo,close}:{order:Order;store:string;logo?:stri
    </Select></label>
    <div className="invoice-preview">
     <article ref={source} className={"invoice "+paper} dir="rtl">
-     <Brand name={store} logo={logo?storeIcon(logo):undefined}/>
+     <Brand name={store} logo={logo}/>
      <h1>فاتورة طلب <bdi dir="ltr">#{numberOf(o.id,o.order_number)}</bdi></h1>
      <p className="invoice-date">تاريخ الطلب <bdi dir="ltr">{dateOf(o.created)}</bdi> · {timeOf(o.created)} بتوقيت القاهرة</p>
      <h2>بيانات التوصيل</h2>
@@ -121,11 +121,12 @@ function OrderRow({order:o,template,change,print}:OrderProps){
  </article>
 }
 
-function exportOrders(orders:Order[]){
+function exportOrders(orders:Order[],store:string){
  const file=new Blob([ordersCsv(orders)],{type:"text/csv;charset=utf-8"});
  const link=document.createElement("a");
  link.href=URL.createObjectURL(file);
- link.download="Mustafa-Store-orders-"+dateOf(Date.now()).replaceAll("/","-")+".csv";
+ const prefix=store.replace(/[\u0000-\u001f<>:"/\\|?*\s]+/g,"-").replace(/^[.-]+|[.-]+$/g,"");
+ link.download=(prefix?prefix+"-":"")+"orders-"+dateOf(Date.now()).replaceAll("/","-")+".csv";
  document.body.appendChild(link);
  link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
@@ -143,7 +144,7 @@ export function Orders({orders,photos,store,logo,template,change}:{orders:Order[
     <input type="search" value={query} autoComplete="off" maxLength={100} onChange={e=>{search(e.target.value);show(size)}} aria-label="البحث في الطلبات" placeholder="الاسم، رقم الطلب أو الهاتف"/>
     {query&&<button aria-label="مسح البحث" onClick={()=>{search("");show(size)}}><X size={17}/></button>}
    </div>
-   <button className="secondary csv" disabled={!filtered.length} onClick={()=>exportOrders(filtered)}><Download size={17}/>تصدير CSV</button>
+   <button className="secondary csv" disabled={!filtered.length} onClick={()=>exportOrders(filtered,store)}><Download size={17}/>تصدير CSV</button>
   </div>
   <div className="order-filters" role="group" aria-label="فلترة حسب حالة الطلب">
    {filters.map(key=><button key={key} aria-pressed={filter===key} onClick={()=>{choose(key);show(size)}}>

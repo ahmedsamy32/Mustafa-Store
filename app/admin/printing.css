@@ -16,7 +16,11 @@
  overflow:hidden;break-inside:avoid;direction:rtl}
 .sticker.wide,.sticker.large{width:50mm}
 .sticker.large{height:30mm;grid-template-rows:3.6mm 4.2mm minmax(0,1fr) 4mm 4mm;font-size:8pt}
-.sticker-store{font:700 7pt/1 Arial,sans-serif}
+.sticker-store{display:flex;align-items:center;justify-content:center;gap:.6mm;height:100%;min-width:0;font:700 7pt/1.25 Arabic,Arial,sans-serif}
+.sticker-store img{width:3.6mm;height:100%;object-fit:contain;flex:none;filter:grayscale(1) contrast(1.5)}
+.sticker-store bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sticker-store .compact{font-size:6pt}
+.sticker-store .long{font-size:5pt}
 .sticker-name{display:flex;justify-content:center;gap:.5mm;overflow:hidden;line-height:3.7mm}
 .sticker-name bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .sticker-name bdi+bdi{max-width:54%;flex-shrink:0}

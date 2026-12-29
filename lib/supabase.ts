@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {heroImageAllowed,heroLinkAllowed} from "./hero.ts";
 import {sellable,type Details} from "./products.ts";
-import {categoryImageAllowed,visibleCategories,validRegion,regionKey,regionLimit,networkKeys,validSocial} from "./catalog.ts";
+import {storeIdentity,categoryImageAllowed,visibleCategories,validRegion,regionKey,regionLimit,networkKeys,validSocial} from "./catalog.ts";
 import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
@@ -65,7 +65,7 @@ function unpack(record:unknown,entries:Category[]){
  const {data,revision,hero_slides:heroSlides}=settingsRow.parse(record);
  const categories=categoryList.parse(entries).sort((a,b)=>(a.sort??a.id)-(b.sort??b.id)||a.id-b.id);
  const nextCategoryId=categories.reduce((next,c)=>Math.max(next,c.id+1),data.nextCategoryId??0);
- const settings={...settingsSchema.parse(data),heroSlides,whatsappTemplate:data.whatsappTemplate};
+ const settings={...settingsSchema.parse(data),...storeIdentity(data),heroSlides,whatsappTemplate:data.whatsappTemplate};
  return {data,revision,nextCategoryId,publicData:{settings,categories,revision}};
 }
 const productRow=z.object({
@@ -142,8 +142,8 @@ export function database(config:Config){
   const items=all.filter(p=>!p.details?.archived&&(admin||allowed.has(p.category)));
   // Older orders have no snapshot. Keep archived photos available to the owner only.
   const photos=admin?{orderPhotos:Object.fromEntries(all.map(p=>[p.id,p.photo]))}:{};
-  const settings=admin?current.publicData.settings:{...settingsSchema.parse(current.data),heroSlides:current.publicData.settings.heroSlides};
-  return {categories,settings,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
+  const settings=admin?current.publicData.settings:{...settingsSchema.parse(current.data),...storeIdentity(current.publicData.settings),heroSlides:current.publicData.settings.heroSlides};
+  return {categories,settings,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id],settings.name))};
  }
  async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;

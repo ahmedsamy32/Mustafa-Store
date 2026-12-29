@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {ChevronDown,ImageOff,Minus,Plus,X} from "lucide-react";
-import {money,type Line,type Product} from "@/lib/catalog";
+import {storeIcon,money,type Line,type Product} from "@/lib/catalog";
 
 export function OrderProduct({item,visible=true,quantity=false}:{item:Line;visible?:boolean;quantity?:boolean}){
  const [failed,setFailed]=useState(false);
@@ -20,7 +20,7 @@ export function OrderProduct({item,visible=true,quantity=false}:{item:Line;visib
 export function Brand({name,logo}:{name:string;logo?:string}){
  const [missing,setMissing]=useState("");
  return <span className="brand" dir="ltr"><span dir="auto" className={/[\u0600-\u06ff]/.test(name)?"ar":name.length>8?"long":""}>{name}</span>
- {logo&&missing!==logo?<img className="store-logo" src={logo} alt="" onError={()=>setMissing(logo)}/>:<svg viewBox="0 0 58 56" width="48" height="48" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+ {logo&&missing!==logo?<img className="store-logo" src={storeIcon(logo)} alt="" onError={()=>setMissing(logo)}/>:<svg viewBox="0 0 58 56" width="48" height="48" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
  <path d="M29 48C16 36 18 20 29 6c11 14 13 30 0 42Z"/>
  <path d="M29 48C14 45 7 31 9 15c14 4 20 16 20 33Zm0 0c15-3 22-17 20-33-14 4-20 16-20 33Z"/>
  <path d="M29 48C14 51 6 43 2 30c13-1 22 7 27 18Zm0 0c15 3 23-5 27-18-13-1-22 7-27 18Z"/>

@@ -17,10 +17,11 @@ const cleanText=(text:string)=>text.replace(/\s+/gu," ").trim();
 // Count Unicode characters without splitting a surrogate pair at the cutoff.
 const excerpt=(text:string,limit:number)=>Array.from(text).slice(0,limit).join("").trimEnd();
 
-export function productMetadata(product:Pick<Product,"name"|"description"|"details">){
+export function productMetadata(product:Pick<Product,"name"|"description"|"details">,brandName=storeName){
+ const suffix=" - "+(cleanText(brandName)||storeName);
  const description=cleanText(product.details?.short??"")||cleanText(product.description);
  return {
-  metaTitle:excerpt(cleanText(product.name)+" - "+storeName,60),
+  metaTitle:excerpt(cleanText(product.name),Math.max(1,60-Array.from(suffix).length))+suffix,
   metaDescription:excerpt(description,155)
  };
 }
@@ -49,13 +50,13 @@ export function variantItem(p:Product,v:Variant):Product{
  return {...p,id:p.id+"~"+v.id,name:p.name+" · "+v.values.join(" / "),price,old:p.old>price?p.old:0,
   details:{soldOut:v.soldOut||p.details?.soldOut}};
 }
-export function sellable(p:Product,quantity?:number){
+export function sellable(p:Product,quantity?:number,brandName=storeName){
  const d=p.details??{};
  const soldOut=!d.backorder&&quantity===0;
  const variants=d.variants?.map(v=>({id:v.id,values:v.values,price:v.price,soldOut:soldOut||(!d.backorder&&v.quantity===0)}));
  // Never send purchasing costs, stock counts, barcodes or private SKUs to the browser.
  const details:Details={slug:d.slug,short:d.short,subcategory:d.subcategory,brand:d.brand,tags:d.tags,
-  gallery:d.gallery,video:d.video,featured:d.featured,...productMetadata(p),
+  gallery:d.gallery,video:d.video,featured:d.featured,...productMetadata(p,brandName),
   taxIncluded:d.taxIncluded,options:d.options,variants,soldOut:soldOut||Boolean(variants?.length&&variants.every(v=>v.soldOut))};
  return {...p,details};
 }

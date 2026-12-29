@@ -1,12 +1,17 @@
 "use client";
-import {useEffect} from "react";
-import {storeIcon,request,type Settings} from "@/lib/catalog";
+import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from "react";
+import {storeIcon,storeIdentity,request,type Settings,type StoreIdentity,type Store} from "@/lib/catalog";
 
-type Appearance=Pick<Settings,"logo"|"heroSlides">;
-const subscribers=new Set<(value:Appearance)=>void>();
-let channel:BroadcastChannel|undefined;
+type Appearance=Pick<Settings,"name"|"logo"|"heroSlides">;
+type AppearanceState=Appearance&{apply:(settings:Appearance,broadcast?:boolean)=>void};
+const AppearanceContext=createContext<AppearanceState|null>(null);
+export function useStoreAppearance(){
+ const current=useContext(AppearanceContext);
+ if(!current)throw Error("Missing StoreAppearance");
+ return current;
+}
 
-export function setIcons(logo?:string){
+function setIcons(logo?:string){
  const href=storeIcon(logo);
  for(const rel of ["icon","apple-touch-icon"]){
   const links=document.querySelectorAll<HTMLLinkElement>('link[rel="'+rel+'"]');
@@ -20,45 +25,39 @@ export function setIcons(logo?:string){
  }
 }
 
-export function publishAppearance(logo?:string){
- setIcons(logo);
- // Other tabs can change their icon immediately, even on a slow connection.
- channel?.postMessage({type:"refresh",logo:logo??""});
-}
-
-export function subscribeAppearance(listener:(value:Appearance)=>void){
- subscribers.add(listener);
- return ()=>{subscribers.delete(listener)};
-}
-
-export function StoreAppearance(){
+export function StoreAppearance({initial,children}:{initial:StoreIdentity;children:ReactNode}){
+ const [appearance,setAppearance]=useState<Appearance>(initial);
+ const channel=useRef<BroadcastChannel|null>(null);
+ const latest=useRef(0);
+ const apply=useCallback((settings:Appearance,broadcast=false)=>{
+  latest.current++;
+  setAppearance({...storeIdentity(settings),heroSlides:settings.heroSlides});
+  if(broadcast)channel.current?.postMessage({type:"refresh"});
+ },[]);
+ const {name,logo}=appearance;
  useEffect(()=>{
-  let latest=0;
+  setIcons(logo);
+  for(const el of document.querySelectorAll<HTMLMetaElement>('meta[property="og:site_name"],meta[name="application-name"]'))el.content=name;
+ },[name,logo]);
+ useEffect(()=>{
   async function refresh(){
-   const version=++latest;
+   const version=++latest.current;
    try{
-    const {settings}=await request("shop");
-    if(version!==latest)return;
-    const {logo,heroSlides}=settings;
-    setIcons(logo);
-    for(const listener of subscribers)listener({logo,heroSlides});
-   }catch{/* Keep the rendered settings when temporarily offline. */}
+    const {settings}:Store=await request("shop");
+    if(version===latest.current)apply(settings);
+   }catch{/* Keep the last confirmed settings when temporarily offline. */}
   }
   const restored=(e:PageTransitionEvent)=>{if(e.persisted)void refresh()};
   window.addEventListener("pageshow",restored);
   if(typeof BroadcastChannel!=="undefined"){
-   channel=new BroadcastChannel("mustafa-appearance");
-   channel.onmessage=({data})=>{
-    if(data?.type!=="refresh"||typeof data.logo!=="string")return;
-    setIcons(data.logo);
-    void refresh();
-   };
+   channel.current=new BroadcastChannel("mustafa-appearance");
+   channel.current.onmessage=({data})=>{if(data?.type==="refresh")void refresh()};
   }
   return ()=>{
-   latest++;
-   channel?.close();channel=undefined;
+   latest.current++;
+   channel.current?.close();channel.current=null;
    window.removeEventListener("pageshow",restored);
   };
- },[]);
- return null;
+ },[apply]);
+ return <AppearanceContext.Provider value={{...appearance,apply}}>{children}</AppearanceContext.Provider>;
 }

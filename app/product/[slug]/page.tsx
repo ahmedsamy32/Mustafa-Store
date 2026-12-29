@@ -1,10 +1,7 @@
 import {cache} from "react";
 import {notFound} from "next/navigation";
-import {pageStore} from "../../page-settings";
+import {pageStore,storefrontOrigin} from "../../page-settings";
 import type {Metadata} from "next";
-import {headers} from "next/headers";
-import {env} from "cloudflare:workers";
-import {storeName} from "@/lib/catalog";
 import {productMetadata,slugOf} from "@/lib/products";
 import Storefront from "../../Storefront";
 
@@ -19,22 +16,15 @@ const lookup=cache(async(slug:string)=>{
  if(!product)notFound();
  return {store:{...store,products},product};
 });
-async function storefrontOrigin(){
- const configured=env.STORE_PUBLIC_URL?.trim();
- if(configured&&/^https:\/\/[a-z0-9.-]+\/?$/i.test(configured))return new URL(configured).origin;
- const host=(await headers()).get("host");
- if(!host||!/^(?:[a-z0-9.-]+|\[::1\])(?::\d{1,5})?$/i.test(host))return;
- const local=/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
- return (local?"http://":"https://")+host;
-}
 export async function generateMetadata({params}:Props):Promise<Metadata>{
- const {product}=await lookup((await params).slug);
- const {metaTitle:title,metaDescription:description}=productMetadata(product);
+ const {store,product}=await lookup((await params).slug);
+ const {name}=store.settings;
+ const {metaTitle:title,metaDescription:description}=productMetadata(product,name);
  const origin=await storefrontOrigin();
  return {
   title,description,
   openGraph:{
-   title,description,type:"website",siteName:storeName,locale:"ar_EG",
+   title,description,type:"website",siteName:name,locale:"ar_EG",
    url:origin?origin+"/product/"+encodeURIComponent(slugOf(product)):undefined,
    images:origin&&product.photo?[{url:origin+product.photo,alt:product.name}]:undefined
   }

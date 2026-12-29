@@ -3,7 +3,8 @@ import {useLayoutEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Printer} from "lucide-react";
 import JsBarcode from "jsbarcode";
-import {digits,money,type Product} from "@/lib/catalog";
+import {useStoreAppearance} from "../StoreAppearance";
+import {storeIcon,digits,money,type Product} from "@/lib/catalog";
 import {validGTIN} from "@/lib/product-codes";
 import {Modal,Select} from "../ui";
 import "./printing.css";
@@ -77,6 +78,7 @@ function Bars({value}:{value:string}){
 }
 
 export function BarcodeDialog({items,start=0,close,draft=false}:{items:LabelItem[];start?:number;close:()=>void;draft?:boolean}){
+ const {name,logo}=useStoreAppearance();
  const ref=useRef<HTMLDivElement>(null);
  const [size,resize]=useState<Size>("small"),[qty,count]=useState("1"),[price,show]=useState(true);
  const [index,choose]=useState(start);
@@ -90,7 +92,10 @@ export function BarcodeDialog({items,start=0,close,draft=false}:{items:LabelItem
    </Select></label>}
    {valid?<div className="label-preview">
     <div className={"sticker "+size} ref={ref} dir="rtl">
-     <div dir="ltr" className="sticker-store">Mustafa-Store</div>
+     <div dir="ltr" className="sticker-store">
+      {logo&&<img key={logo} src={storeIcon(logo)} alt="" onError={e=>{e.currentTarget.hidden=true}}/>}
+      <bdi className={name.length>26?"long":name.length>17?"compact":""}>{name}</bdi>
+     </div>
      <div className="sticker-name"><bdi>{item.name}</bdi>{item.variant&&<bdi> · {item.variant}</bdi>}</div>
      <Bars value={item.barcode}/>
      <div dir="ltr" className="sticker-number">{item.barcode}</div>

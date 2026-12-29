@@ -5,11 +5,11 @@ import {CustomerAccount,useCustomer} from "./CustomerAccount";
 import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,MessageCircle,Plus,X} from "lucide-react";
 import {categoryCovers,categoryPath,inCategory,initial,activeRegions,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,request,type Product,type Store} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
-import {slugOf,variantItem} from "@/lib/products";
+import {productMetadata,slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
 
 import {HeroBanner} from "./HeroBanner";
-import {setIcons,subscribeAppearance} from "./StoreAppearance";
+import {useStoreAppearance} from "./StoreAppearance";
 
 export type View="home"|"all"|"new"|"sale"|"account";
 type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"help"|"";
@@ -32,6 +32,7 @@ function CategoryCover({name,sources}:{name:string;sources:string[]}){
 }
 
 export default function Storefront({start,view,categoryId,term="",productId}:{start:Store|null;view:View;categoryId?:number;term?:string;productId?:string}){
+ const {name,logo,heroSlides,apply}=useStoreAppearance();
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Cart>({});
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
@@ -45,11 +46,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   setCheckoutState("loading");
   request("shop").then((fresh:Store)=>{
    if(!current)return;
-   setShop(fresh);
+   setShop(fresh);apply(fresh.settings);
    setCheckoutState("ready");
   }).catch(()=>{if(current)setCheckoutState("error")});
   return ()=>{current=false};
- },[panel,customer?.id]);
+ },[panel,customer?.id,apply]);
  const expire=useCallback(()=>change(null),[change]);
  const wishlist=useWishlist(customer?.id,expire);
  const activeAccount=useRef(customer?.id);
@@ -63,9 +64,6 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const [sort,sortBy]=useState("default"),[query,search]=useState("");
  const [detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
  const menu=useRef<HTMLDivElement>(null);
- useEffect(()=>subscribeAppearance(appearance=>{
-  setShop(previous=>({...previous,settings:{...previous.settings,...appearance}}));
- }),[]);
  const {settings:s,products,categories}=shop;
  const paused=loaded&&(s.ordersOpen===false||!activeRegions(s).length);
  const names=new Map(categories.map(c=>[c.id,c.name]));
@@ -112,7 +110,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  },[updateCart]);
  function refresh(){
   fail(false);
-  request("shop").then(data=>{setShop(data);setIcons(data.settings.logo);ready(true)}).catch(()=>fail(true));
+  request("shop").then(data=>{setShop(data);apply(data.settings);ready(true)}).catch(()=>fail(true));
  }
  useEffect(()=>{
   if(!start)refresh();
@@ -136,9 +134,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   if(count>0)open(paused?"bag":"checkout");
  },[resumeCheckout,customer,loaded,count,paused]);
  useEffect(()=>{
-  if(productId)return;
-  document.title=view==="home"?s.name+" | متجر الإكسسوارات":heading+" | "+s.name;
- },[view,heading,s.name,productId]);
+  const title=single?productMetadata(single,name).metaTitle:view==="home"?name+" | متجر الإكسسوارات":heading+" | "+name;
+  document.title=title;
+  const ogTitle=document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+  if(ogTitle)ogTitle.content=title;
+ },[view,heading,name,single]);
  useEffect(()=>{
   if(restoring||(view==="account"&&customer))return;
   // Older payment links returned to the storefront. Only /account can fetch order details.
@@ -221,14 +221,14 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  return <>
  <header><div className="wrap top">
  <div className="mobile-tools"><button className="icon" aria-label="القائمة" onClick={()=>open("menu")}><Menu/></button>{searchButton}</div>
- <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={s.name} logo={s.logo}/></a>
+ <a className="logo" aria-label="الصفحة الرئيسية" href="/"><Brand name={name} logo={logo}/></a>
  <nav>{nav}</nav>
  <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>
  <a href="/account" aria-current={view==="account"?"page":undefined} className={"icon customer-entry"+(customer?" signed-in":"")} aria-label={customer?"حسابي":"تسجيل الدخول"} title={customer?"حسابي":"تسجيل الدخول أو إنشاء حساب"}><UserRound/></a>{searchButton}</div>
  </div></header>
  {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. تصفّح المنتجات متاح.</div>}
  <main>
- {view==="home"&&<HeroBanner slides={s.heroSlides}/>}
+ {view==="home"&&<HeroBanner slides={heroSlides??s.heroSlides}/>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
  {view==="home"&&categories.length>0&&<section className="wrap categories"><div className="section-head"><h2>التسوّق حسب القسم</h2><a className="all-link" href="/products">عرض الكل</a></div>
  <div className="cat-grid">{homeCategories.map(c=>
@@ -272,7 +272,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   <div><a href="/account">حسابي</a><a href="/products">كل المنتجات</a>{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}</div>
  </div>
  <div className="wrap foot">
- <Brand name={s.name} logo={s.logo}/>
+ <Brand name={name} logo={logo}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>التواصل واتساب</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}

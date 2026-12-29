@@ -74,7 +74,7 @@ async function handlePOST(req:Request){
    const issue=productProblem(p,products);
    if(issue)return error(issue);
    const quantity=variantSum(p.details.variants??[])??a.quantity;
-   const product={...p,details:{...p.details,...productMetadata(p)}};
+   const product={...p,details:{...p.details,...productMetadata(p,current.publicData.settings.name)}};
    if(!await db.writeCatalog(a.revision,a.create?"create":"edit",{product,quantity}))return conflict();
   }else{
    if(!a.ids.every(id=>ids.has(id))||new Set(a.ids).size!==a.ids.length)return conflict();

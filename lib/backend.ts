@@ -1,6 +1,6 @@
 import {database,DatabaseError} from "./supabase";
 import {env} from "cloudflare:workers";
-import {storeName,type Store} from "./catalog";
+import type {Store} from "./catalog";
 export const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 export const error=(error:string,status=400)=>json({error},status);
 export const invalid=()=>error("يرجى مراجعة البيانات ثم إعادة المحاولة.");
@@ -34,8 +34,5 @@ export function configured(){
 }
 export async function getStore(settingsRead?:ReturnType<typeof db.readSettings>,admin=false):Promise<Store>{
  const store=await db.store(settingsRead,admin);
- // Recognize the previous default without overwriting a custom name or writing to Supabase.
- const settings=/^luna(?:[ -]store)?$/i.test(store.settings.name.trim())
-  ? {...store.settings,name:storeName} : store.settings;
- return {...store,settings,cardReady:configured(),owner:false};
+ return {...store,cardReady:configured(),owner:false};
 }

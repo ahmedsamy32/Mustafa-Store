@@ -7,7 +7,7 @@ import {AdminAccount} from "./AdminAccount";
 import {upload} from "./upload-image";
 import {HeroEditor} from "./HeroEditor";
 import {heroImageAllowed,heroLinkAllowed} from "@/lib/hero";
-import {publishAppearance} from "../StoreAppearance";
+import {useStoreAppearance} from "../StoreAppearance";
 import "./settings.css";
 
 const sections=[
@@ -62,6 +62,7 @@ function MessageEditor({value,change}:{value:string;change:(s:string)=>void}){
 const amountOK=(text:string,max=5000)=>/^\d+$/.test(text)&&Number(text)<=max;
 
 export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:Props){
+ const {apply}=useStoreAppearance();
  const s=store.settings;
  const [form,set]=useState(()=>snapshot(s)),[tab,choose]=useState<Tab>("brand"),[query,search]=useState("");
  const [file,pick]=useState<File>(),[preview,setPreview]=useState("");
@@ -153,7 +154,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
    const result=await request("admin",{type:"settings",value,revision:store.revision});
    if(!result.settings||result.revision!==store.revision+1)throw new Error("تعذّر تأكيد حفظ الإعدادات. يرجى تحديث الصفحة للتحقق.");
    updated(result);set(snapshot(result.settings));pick(undefined);notify("تم حفظ إعدادات المتجر.");
-   publishAppearance(result.settings.logo);
+   apply(result.settings,true);
   }catch(e){fail((e as Error).message)}finally{pending(false)}
  }
  return <section className={"preferences"+(dirty&&!account?" modified":"")} aria-label="إعدادات المتجر">

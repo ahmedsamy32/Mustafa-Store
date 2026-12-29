@@ -74,6 +74,10 @@ export type CustomerOrder=Pick<Order,"id"|"order_number"|"created"|"total"|"stat
 export type Line = {id:string; name:string; photo?:string; price:number; count:number}
 export type Order = {id:string;order_number?:string;cod_fee?:number; created:number; items:Line[]; customer:{name:string;phone:string; region?:string; city:string;address:string;note:string; email:string}; total:number;shipping:number;method:Method;reference:string;status:keyof typeof states;payment:keyof typeof payments};
 export const storeName="Mustafa-Store";
+export type StoreIdentity=Pick<Settings,"name"|"logo">;
+export function storeIdentity(settings?:StoreIdentity):StoreIdentity{
+ return {name:settings?.name.trim()||storeName,logo:settings?.logo||""};
+}
 export const initial:Store={categories:[],settings:{name:storeName,shipping:60,whatsapp:"",instapay:"",cash:"",cards:false},products:[],revision:0,cardReady:false,owner:false};
 export const money=(a:number)=>a.toLocaleString("en-US")+" ج.م";
 export const digits=(s:string)=>s.replace(/[٠-٩۰-۹]/g,x=>String(x.charCodeAt(0)&15));
