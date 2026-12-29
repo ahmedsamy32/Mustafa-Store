@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {clearLegacyCustomerData,consumeReceipt,useWishlist,WishlistLogin} from "./customer-store";
 import {CustomerAccount,useCustomer} from "./CustomerAccount";
 import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,MessageCircle,Plus,X} from "lucide-react";
-import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,request,type Product,type Store} from "@/lib/catalog";
+import {categoryCovers,categoryPath,inCategory,initial,activeRegions,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,request,type Product,type Store} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
@@ -37,6 +37,19 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
  const {customer,change,restoring,unavailable,reload,logout,logoutFailed}=useCustomer();
  const [resumeCheckout,resume]=useState(false);
+ const [checkoutState,setCheckoutState]=useState<"loading"|"ready"|"error">("loading");
+ // Re-read rates and products together so the totals and revision are from the same catalog.
+ useEffect(()=>{
+  if(panel!=="checkout"||!customer){setCheckoutState("loading");return}
+  let current=true;
+  setCheckoutState("loading");
+  request("shop").then((fresh:Store)=>{
+   if(!current)return;
+   setShop(fresh);
+   setCheckoutState("ready");
+  }).catch(()=>{if(current)setCheckoutState("error")});
+  return ()=>{current=false};
+ },[panel,customer?.id]);
  const expire=useCallback(()=>change(null),[change]);
  const wishlist=useWishlist(customer?.id,expire);
  const activeAccount=useRef(customer?.id);
@@ -54,7 +67,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   setShop(previous=>({...previous,settings:{...previous.settings,...appearance}}));
  }),[]);
  const {settings:s,products,categories}=shop;
- const paused=s.ordersOpen===false||s.disabledRegions?.length===governorates.length;
+ const paused=loaded&&(s.ordersOpen===false||!activeRegions(s).length);
  const names=new Map(categories.map(c=>[c.id,c.name]));
  const currentCategory=categories.find(c=>c.id===categoryId);
  const category=currentCategory?.name;
@@ -284,7 +297,10 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   <p className="customer-note">انتهت الجلسة. سجّلي الدخول لإتمام الطلب بنفس السلة.</p>
   <a className="primary wide" href="/account?checkout=1">تسجيل الدخول</a>
  </div>}
- {panel==="checkout"&&customer&&<Checkout key={customer.id} profile={customer} isCurrent={()=>activeAccount.current===customer.id} expire={expire} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember({...r,owner:customer.id});updateCart({});open("success")}}/>}
+ {panel==="checkout"&&customer&&checkoutState==="loading"&&<p role="status" className="pad">جارٍ تحديث محافظات الشحن والأسعار…</p>}
+ {panel==="checkout"&&customer&&checkoutState==="error"&&<div className="pad"><p role="alert" className="error">تعذّر تحميل خيارات الشحن. سلتكِ محفوظة.</p><button className="text-button" onClick={()=>open("bag")}>الرجوع للسلة</button></div>}
+ {panel==="checkout"&&customer&&checkoutState==="ready"&&!count&&<p className="pad">المنتجات المختارة لم تعد متاحة.</p>}
+ {panel==="checkout"&&customer&&checkoutState==="ready"&&count>0&&<Checkout key={customer.id} profile={customer} isCurrent={()=>activeAccount.current===customer.id} expire={expire} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember({...r,owner:customer.id});updateCart({});open("success")}}/>}
  {panel==="success"&&receipt&&<div className="pad receipt"><Check className="stamp"/><h2>تم تسجيل طلبكِ</h2><p>{receipt.method==="cod"?"هنتواصل معاكِ لتأكيد العنوان قبل الشحن.":"هنراجع التحويل ونتواصل معاكِ لتأكيد الطلب."}</p>
  <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><a className="primary wide" href="/account">عرض طلباتي</a><button className="text-button wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
  {panel==="help"&&<div className="pad help"><h3>مصاريف الشحن</h3><p>{hasRegions(s)?"تظهر تكلفة الشحن حسب المحافظة عند إتمام الطلب.":s.shipping?money(s.shipping)+" لكل طلب.":"الشحن مجاني."} {s.freeShippingFrom!=null&&"الشحن مجاني للمنتجات بقيمة "+money(s.freeShippingFrom)+" أو أكثر. "} {!!s.codFee&&"رسوم الدفع عند الاستلام "+money(s.codFee)+"."} هنأكد تفاصيل التوصيل معاكِ على رقم الموبايل المسجّل في الطلب.</p><h3>الدفع</h3><p>الدفع عند الاستلام متاح.{(s.cash||s.instapay)&&" التحويلات بتتراجع قبل تأكيد الطلب."}{s.cards&&shop.cardReady&&" ممكن كمان تدفعي بالبطاقة عن طريق Paymob."}</p></div>}

@@ -29,7 +29,14 @@ export function categoryCovers(categories:Category[],products:Product[]){
  }
  return sources;
 }
-export const governorates=["القاهرة","الجيزة","الإسكندرية","الدقهلية","البحر الأحمر","البحيرة","الفيوم","الغربية","الإسماعيلية","المنوفية","المنيا","القليوبية","الوادي الجديد","السويس","أسوان","أسيوط","بني سويف","بورسعيد","دمياط","الشرقية","جنوب سيناء","كفر الشيخ","مطروح","الأقصر","قنا","شمال سيناء","سوهاج"] as const;
+export const regionLimit=150;
+export const cleanRegion=(value:string)=>value.normalize("NFC").trim().replace(/\s+/g," ");
+export function validRegion(name:string){
+ return name.length>=2&&name.length<=60&&name===cleanRegion(name)&&
+  /\p{L}/u.test(name)&&!/[\p{Cc}\p{Cf}<>{}]/u.test(name)&&!Object.hasOwn(Object.prototype,name);
+}
+export const regionKey=(value:string)=>normalize(cleanRegion(value));
+export const activeRegions=(s:Settings)=>(s.shippingRegions??[]).filter(name=>!s.disabledRegions?.includes(name));
 export const networks={facebook:"فيسبوك",instagram:"إنستجرام",tiktok:"تيك توك",youtube:"يوتيوب"} as const;
 export type Network=keyof typeof networks;
 export const networkKeys=["facebook","instagram","tiktok","youtube"] as const satisfies readonly Network[];
@@ -42,7 +49,7 @@ export function validSocial(key:Network,value:string){
    sites[key].some(host=>url.hostname===host||url.hostname.endsWith("."+host));
  }catch{return false}
 }
-export const hasRegions=(s:Settings)=>!!(s.disabledRegions?.length||Object.keys(s.shippingRates??{}).length);
+export const hasRegions=(s:Settings)=>!!s.shippingRegions?.length;
 export const shippingFree=(s:Settings,subtotal:number)=>s.freeShippingFrom!=null&&subtotal>=s.freeShippingFrom;
 export function delivery(settings:Settings,method:Method,region:string,subtotal:number){
  const rates=settings.shippingRates??{};
@@ -55,7 +62,7 @@ export type Method = keyof typeof methods;
 export const states = { new:"جديد",confirmed:"مؤكد",sent:"خرج للشحن",delivered:"تم التسليم",cancelled:"ملغي" };
 export const payments = {pending:"بانتظار الدفع", review:"بانتظار مراجعة التحويل",paid:"مدفوع",failed:"لم يكتمل الدفع",reversed:"استرداد أو إلغاء بنكي"};
 export type Product = {details?:import("./products").Details;id:string; name:string; description:string; price:number; old:number; category:number; photo:string; recent:boolean; shown:boolean}
-export type Settings = {heroSlides?:import("./hero").HeroSlide[];logo?:string;social?:Partial<Record<Network,string>>;disabledRegions?:string[];
+export type Settings = {heroSlides?:import("./hero").HeroSlide[];logo?:string;social?:Partial<Record<Network,string>>;shippingRegions?:string[];disabledRegions?:string[];
  ordersOpen?:boolean;freeShippingFrom?:number|null;shippingRates?:Record<string,number>;codFee?:number;whatsappTemplate?:string;name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
 export type Store = {orderPhotos?:Record<string,string>; categories:Category[]; settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
 export type CustomerProfile={id:string;name:string;phone:string};

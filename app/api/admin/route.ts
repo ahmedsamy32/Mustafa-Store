@@ -1,11 +1,11 @@
 import {saveProduct,productAction,productProblem} from "@/lib/product-validation";
-import {heroSlidesSchema,storePreferences} from "@/lib/supabase";
+import {heroSlidesSchema,regionName,storePreferences} from "@/lib/supabase";
 import {slugify,variantSum} from "@/lib/products";
 import {readJson} from "@/lib/request-body";
 import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
 import {getStore,json,owner,loginMode,error,safe,invalid,db,configured} from "@/lib/backend";
-import {categoryImageAllowed,mobile,phone,states,normalize,governorates} from "@/lib/catalog";
+import {categoryImageAllowed,mobile,phone,states,normalize} from "@/lib/catalog";
 export const dynamic="force-dynamic";
 const denied=()=>json({error:"لوحة الإدارة متاحة لصاحب المتجر فقط.",loginMode},403);
 const mobileOrBlank=z.string().transform(phone).refine(v=>v===""||mobile.test(v));
@@ -14,7 +14,7 @@ const settings=z.object({
  heroSlides:heroSlidesSchema.optional(),
  name:z.string().trim().min(1).max(36),whatsapp:mobileOrBlank,cash:mobileOrBlank,
  instapay:z.string().trim().max(85).refine(v=>v===""||/^[a-z0-9._-]+@instapay$/i.test(v)||mobile.test(v)),shipping:z.number().int().min(0).max(5000),cards:z.boolean(),
- shippingRates:z.record(z.enum(governorates),z.number().int().min(0).max(5000)).optional(),
+ shippingRates:z.record(regionName,z.number().int().min(0).max(5000)).optional(),
  codFee:z.number().int().min(0).max(5000).optional(),whatsappTemplate:z.string().trim().max(600).optional()
 });
 const categoryId=z.number().int().nonnegative().max(2147483647);
@@ -102,6 +102,10 @@ async function handlePOST(req:Request){
   }
   if(a.type==="settings"){
    if(a.value.cards&&!configured())return error("يجب إعداد مفاتيح Paymob وعنوان المتجر العام أولًا.");
+   const merged={...current.publicData.settings,...a.value};
+   const regions=new Set(merged.shippingRegions??[]);
+   if([...(merged.disabledRegions??[]),...Object.keys(merged.shippingRates??{})].some(name=>!regions.has(name)))
+    return error("راجعي قائمة المحافظات وأسعار التوصيل، ثم حاولي مرة أخرى.");
    const saved=await db.saveSettings(current,a.value);
    return saved?json(saved):conflict();
   }

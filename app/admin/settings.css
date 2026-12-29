@@ -31,13 +31,21 @@
 .prefs-regions{border-top:1px solid var(--prefs-border);padding-top:16px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 .prefs-region-title{gap:10px;justify-content:space-between}
 .prefs-region-title>div{width:min(46%,270px)}
-.prefs-region-title svg{position:absolute;top:50%;right:11px;transform:translateY(-50%);color:var(--prefs-dim)}
+.prefs-region-title>div svg{position:absolute;top:50%;right:11px;transform:translateY(-50%);color:var(--prefs-dim)}
 .preferences .prefs-region-title input[type=search]{padding:6px 34px 6px 9px;font-size:.86rem;min-height:38px}
 .prefs-table{border:1px solid var(--prefs-border);border-radius:12px;overflow:auto;max-height:clamp(260px,44dvh,540px)}
 .prefs-table table{width:100%;border-collapse:separate;border-spacing:0;font-size:.9rem;table-layout:fixed}
 .prefs-table th,.prefs-table td{text-align:center;padding:7px 12px;font-weight:540;vertical-align:middle}
 .prefs-table thead th{background:#fbf2f5;color:var(--wine);position:sticky;top:0;z-index:1;padding-block:10px;font-size:.83rem;font-weight:650}
-.prefs-table th:first-child{text-align:start;width:39%}
+.prefs-table th:first-child{text-align:start;width:36%;overflow-wrap:anywhere}
+.prefs-region-title h4{margin-inline-end:auto}
+.region-add,.region-actions,.region-actions button{display:flex;align-items:center;justify-content:center;gap:5px}
+.region-add{color:white;background:var(--wine);font-weight:600;min-height:39px;font-size:.86rem;padding:7px 13px;border-radius:9px;white-space:nowrap}
+.region-add:not(:disabled):hover{background:var(--deep)}
+.region-actions button{color:var(--wine);width:34px;height:34px;border-radius:8px;border:1px solid var(--prefs-border);background:white}
+.region-actions button:last-child{color:#b3273d}
+.region-actions button:hover{background:var(--prefs-paper)}
+.preferences .prefs-table input[name=regionName]{text-align:start;max-width:none;width:100%;min-width:0;border-color:var(--wine)}
 .prefs-table tbody tr:nth-child(even){background:#fffbfc}
 .prefs-table tbody tr>*{border-top:1px solid #f3e9ec}
 .prefs-table tbody tr:has([aria-checked=false]){background:#faf9f9;color:var(--muted)}
@@ -102,17 +110,32 @@
  .prefs-save>span,.prefs-save>.error{font-size:.81rem}
  .prefs-save>.error{flex-basis:100%}
 }
+@media(min-width:536px) and (max-width:860px){
+ .prefs-region-title{flex-wrap:wrap}
+ .prefs-region-title>div{width:100%}
+ .prefs-table th:last-child{width:100px}
+ .prefs-table th,.prefs-table td{padding-inline:7px}
+}
 @media(max-width:535px){
  .prefs-pair{grid-template-columns:minmax(0,1fr);gap:13px}
  .prefs-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
  .prefs-nav button{font-size:.8rem;flex-direction:row;gap:5px;justify-content:center}
  .prefs-nav button svg{width:16px}
  .prefs-region-title,.account-mail{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
- .prefs-region-title>div{width:100%}
+ .prefs-region-title{grid-template-columns:1fr auto;align-items:center}
+ .prefs-region-title>div{width:100%;grid-column:1/-1}
+ .region-add{font-size:.8rem;padding:6px 9px}
+ .region-actions{gap:3px}
+ .region-actions button{width:31px;height:34px}
+ .prefs-table th:last-child{width:72px}
+ .prefs-table th:nth-child(3){width:58px}
+ .prefs-table th:nth-child(2){width:63px}
  .prefs-region-title h4{font-size:.93rem}
  .prefs-table table{font-size:.83rem}
  .prefs-table th,.prefs-table td,.prefs-table thead th{padding:7px 5px}
- .prefs-table th:first-child{width:38%}
+ .prefs-table th:first-child{width:auto}
+ .preferences .prefs-table input[name=regionName]{padding-inline:4px}
+ .prefs-table td:last-child{padding-inline:2px}
  .prefs-table thead th{font-size:.77rem}
  .account-form .primary{width:100%}
  .prefs-save>span{display:none}

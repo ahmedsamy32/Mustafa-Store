@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {heroImageAllowed,heroLinkAllowed} from "./hero.ts";
 import {sellable,type Details} from "./products.ts";
-import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSocial} from "./catalog.ts";
+import {categoryImageAllowed,visibleCategories,validRegion,regionKey,regionLimit,networkKeys,validSocial} from "./catalog.ts";
 import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
@@ -18,13 +18,17 @@ const heroSlide=z.object({
  href:z.string().trim().max(2048).refine(value=>!value||heroLinkAllowed(value))
 }).strict().refine(value=>Boolean(value.cta)===Boolean(value.href));
 export const heroSlidesSchema=z.array(heroSlide).max(12);
+export const regionName=z.string().refine(validRegion);
+const regionList=z.array(regionName).max(regionLimit)
+ .refine(names=>new Set(names.map(regionKey)).size===names.length);
 export const storePreferences={
  logo:z.string().regex(/^(?:\/api\/image\/[a-f0-9-]{36})?$/).optional(),
  social:z.record(z.enum(networkKeys),z.string().trim().max(500))
   .refine(links=>networkKeys.every(key=>validSocial(key,links[key]??""))).optional(),
  ordersOpen:z.boolean().optional(),
  freeShippingFrom:z.number().int().min(1).max(1000000).nullable().optional(),
- disabledRegions:z.array(z.enum(governorates)).max(governorates.length).refine(list=>new Set(list).size===list.length).optional()
+ shippingRegions:regionList.optional(),
+ disabledRegions:regionList.optional()
 };
 const settingsSchema=z.object({
  ...storePreferences,
@@ -166,6 +170,13 @@ export function database(config:Config){
    return confirmed.publicData;
   }
   const saved=unpack(row,current.publicData.categories).publicData;
+  if("shippingRegions" in changes&&changes.shippingRegions){
+   const regions=saved.settings.shippingRegions;
+   if(!regions||regions.length!==changes.shippingRegions.length||changes.shippingRegions.some((name,i)=>
+    regions[i]!==name||saved.settings.shippingRates?.[name]!==next.shippingRates?.[name]||
+    !!saved.settings.disabledRegions?.includes(name)!==!!next.disabledRegions?.includes(name)))
+    throw new DatabaseError(502,"UNCONFIRMED_SHIPPING_REGIONS");
+  }
   if(heroSlides!==undefined&&JSON.stringify(saved.settings.heroSlides)!==JSON.stringify(heroSlides))
    throw new DatabaseError(502,"UNCONFIRMED_SLIDES");
   return saved;

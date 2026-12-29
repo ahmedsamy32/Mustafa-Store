@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {GalleryHorizontal, X,CheckCircle2,CreditCard,ImagePlus,MessageCircle,RotateCcw,Save,Search,ShieldCheck,Store as Shop,Trash2,Truck} from "lucide-react";
-import {digits,governorates,mobile,networkKeys,networks,normalize,request,validSocial,type Settings,type Store} from "@/lib/catalog";
+import {GalleryHorizontal,Plus,Pencil,Check,X,CheckCircle2,CreditCard,ImagePlus,MessageCircle,RotateCcw,Save,Search,ShieldCheck,Store as Shop,Trash2,Truck} from "lucide-react";
+import {digits,cleanRegion,regionKey,regionLimit,validRegion,mobile,networkKeys,networks,normalize,request,validSocial,type Settings,type Store} from "@/lib/catalog";
 import {defaultMessage,orderMessage} from "@/lib/order-tools";
 import {AdminAccount} from "./AdminAccount";
 import {upload} from "./upload-image";
@@ -24,7 +24,7 @@ function snapshot(s:Settings){
  return {name:s.name,whatsapp:s.whatsapp,logo:s.logo??"",heroSlides:s.heroSlides??[],
   social:Object.fromEntries(networkKeys.map(k=>[k,s.social?.[k]??""])),
   shipping:String(s.shipping),free:String(s.freeShippingFrom??""),fee:String(s.codFee??0),
-  regions:governorates.map(name=>({name,rate:String(s.shippingRates?.[name]??""),enabled:!s.disabledRegions?.includes(name)})),
+  regions:(s.shippingRegions??[]).map(name=>({name,rate:String(s.shippingRates?.[name]??""),enabled:!s.disabledRegions?.includes(name)})),
   cash:s.cash,instapay:s.instapay,cards:s.cards,open:s.ordersOpen!==false,message:s.whatsappTemplate??""};
 }
 function Toggle({label,active,onChange,disabled=false}:{label:string;active:boolean;onChange:()=>void;disabled?:boolean}){
@@ -69,15 +69,28 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
  const input=useRef<HTMLInputElement>(null);
  const dirty=!!file||JSON.stringify(form)!==JSON.stringify(snapshot(s));
  const section=sections.find(t=>t.id===tab)!;
- const filtered=form.regions.filter(r=>normalize(r.name).includes(normalize(query)));
+ const [editing,edit]=useState<number|null>(null);
+ const regionTable=useRef<HTMLDivElement>(null);
+ const filtered=form.regions.map((r,index)=>({...r,index})).filter(r=>r.index===editing||normalize(r.name).includes(normalize(query)));
  const account=tab==="account";
  useEffect(()=>{onEdit(dirty)},[dirty,onEdit]);
- useEffect(()=>{set(snapshot(s));pick(undefined);fail("")},[s]);
+ useEffect(()=>{set(snapshot(s));edit(null);pick(undefined);fail("")},[s]);
  function patch(change:Partial<typeof form>){fail("");notify("");set(v=>({...v,...change}))}
- function region(name:string,change:{enabled?:boolean;rate?:string}){
-  patch({regions:form.regions.map(r=>r.name===name?{...r,...change}:r)});
+ function region(index:number,change:Partial<typeof form.regions[number]>){
+  patch({regions:form.regions.map((r,i)=>i===index?{...r,...change}:r)});
  }
- function reset(){set(snapshot(s));pick(undefined);search("");fail("");notify("")}
+ function addRegion(){
+  search("");edit(0);
+  patch({regions:[{name:"",rate:"",enabled:true},...form.regions]});
+  if(regionTable.current)regionTable.current.scrollTop=0;
+ }
+ function removeRegion(index:number){
+  const {name}=form.regions[index];
+  if(name.trim()&&!window.confirm("حذف «"+name.trim()+"» من محافظات الشحن؟ ستظل الطلبات السابقة كما هي."))return;
+  edit(null);
+  patch({regions:form.regions.filter((_,i)=>i!==index)});
+ }
+ function reset(){set(snapshot(s));edit(null);pick(undefined);search("");fail("");notify("")}
  useEffect(()=>{
   if(!file){setPreview("");return}
   const url=URL.createObjectURL(file);setPreview(url);
@@ -109,6 +122,17 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
   }
   if(!amountOK(form.shipping))return invalid("shipping","أدخل قيمة شحن صحيحة من 0 إلى 5000 جنيه.");
   if(form.free&&(!amountOK(form.free,1000000)||!Number(form.free)))return invalid("shipping","حد الشحن المجاني من 1 إلى 1000000 جنيه أو اتركه فارغًا.");
+  const names=form.regions.map(r=>cleanRegion(r.name));
+  const seen=new Set<string>();
+  for(const [index,name] of names.entries()){
+   const key=regionKey(name);
+   if(!validRegion(name)||seen.has(key)){
+    search("");edit(index);
+    return invalid("shipping",seen.has(key)?"اسم المحافظة مكرر. اختاري اسمًا مختلفًا.":"أدخل اسم محافظة صحيحًا من حرفين إلى 60 حرفًا.");
+   }
+   seen.add(key);
+  }
+  const regions=form.regions.map((r,i)=>({...r,name:names[i]}));
   const bad=form.regions.find(r=>r.rate!==""&&!amountOK(r.rate));
   if(bad){search(bad.name);return invalid("shipping","راجع سعر الشحن في "+bad.name+" من 0 إلى 5000 جنيه.")}
   if(!amountOK(form.fee||"0"))return invalid("payment","رسوم الاستلام من 0 إلى 5000 جنيه.");
@@ -120,8 +144,9 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
     name:form.name.trim(),whatsapp:form.whatsapp,logo:file?await upload(file):form.logo,heroSlides:form.heroSlides,
     social:Object.fromEntries(networkKeys.map(k=>[k,form.social[k].trim()]).filter(([,v])=>v)),
     shipping:Number(form.shipping),freeShippingFrom:form.free?Number(form.free):null,
-    shippingRates:Object.fromEntries(form.regions.filter(r=>r.rate!=="").map(r=>[r.name,Number(r.rate)])),
-    disabledRegions:form.regions.filter(r=>!r.enabled).map(r=>r.name),
+    shippingRegions:names,
+    shippingRates:Object.fromEntries(regions.filter(r=>r.rate!=="").map(r=>[r.name,Number(r.rate)])),
+    disabledRegions:regions.filter(r=>!r.enabled).map(r=>r.name),
     cash:form.cash,instapay:form.instapay.trim(),codFee:Number(form.fee),cards:form.cards&&store.cardReady,
     ordersOpen:form.open,whatsappTemplate:form.message.trim()
    };
@@ -170,21 +195,33 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
      </div>
      <p className="prefs-help">يتوقف احتساب الشحن عندما يصل مجموع المنتجات إلى الحد المحدد. تظل رسوم الدفع عند الاستلام مستقلة.</p>
      <div className="prefs-regions">
-      <div className="prefs-region-title"><h4>أسعار الشحن حسب المحافظة</h4>
-       <div><Search size={16}/><input type="search" aria-label="بحث عن محافظة" placeholder="ابحث عن محافظة" value={query} onChange={e=>search(e.target.value)}/></div>
+      <div className="prefs-region-title">
+       <h4>محافظات الشحن <bdi dir="ltr">({form.regions.length})</bdi></h4>
+       <button type="button" className="region-add" disabled={form.regions.length>=regionLimit} onClick={addRegion}><Plus size={17}/>إضافة محافظة</button>
+       <div><Search size={16}/><input type="search" aria-label="بحث عن محافظة" placeholder="ابحث عن محافظة" value={query} onChange={e=>{edit(null);search(e.target.value)}}/></div>
       </div>
       <p className="prefs-help">السعر الفارغ يعتمد الشحن الافتراضي. اكتب 0 للشحن المجاني. إيقاف المحافظة يمنع الطلبات الجديدة إليها.</p>
-      {!form.regions.some(r=>r.enabled)&&<p className="prefs-notice">كل المحافظات متوقفة، لذلك لن تُقبل طلبات جديدة.</p>}
-      <div className="prefs-table">
+      {!form.regions.some(r=>r.enabled)&&<p className="prefs-notice">لا توجد محافظة متاحة للتوصيل. سيتوقف استقبال الطلبات حتى تفعيل محافظة واحدة على الأقل.</p>}
+      {form.regions.length>=regionLimit&&<p className="prefs-help">وصلت إلى الحد الأقصى لعدد المحافظات ({regionLimit}).</p>}
+      <div className="prefs-table" ref={regionTable}>
        <table aria-label="أسعار الشحن حسب المحافظة">
-        <thead><tr><th>المحافظة</th><th>السعر (ج.م)</th><th>التوصيل</th></tr></thead>
-        <tbody>{filtered.map(r=><tr key={r.name}>
-         <th scope="row">{r.name}</th>
-         <td><input inputMode="numeric" type="text" dir="ltr" maxLength={4} aria-label={"سعر الشحن في "+r.name} placeholder={form.shipping||"0"} value={r.rate} onChange={e=>region(r.name,{rate:digits(e.target.value)})}/></td>
-         <td><Toggle label={"التوصيل إلى "+r.name} active={r.enabled} onChange={()=>region(r.name,{enabled:!r.enabled})}/></td>
+        <thead><tr><th>المحافظة</th><th>السعر (ج.م)</th><th>التوصيل</th><th>إجراءات</th></tr></thead>
+        <tbody>{filtered.map(({name,rate,enabled,index})=><tr key={index}>
+         <th scope="row">{editing===index?
+          <input type="text" name="regionName" aria-label="اسم المحافظة" autoFocus maxLength={60} placeholder="اسم المحافظة"
+           value={name} onChange={e=>region(index,{name:e.target.value})}
+           onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();edit(null)}}}/>:
+          <bdi>{name.trim()||"بدون اسم"}</bdi>}</th>
+         <td><input inputMode="numeric" type="text" dir="ltr" maxLength={4} aria-label={"سعر الشحن في "+name} placeholder={form.shipping||"0"} value={rate} onChange={e=>region(index,{rate:digits(e.target.value)})}/></td>
+         <td><Toggle label={"التوصيل إلى "+name} active={enabled} onChange={()=>region(index,{enabled:!enabled})}/></td>
+         <td><div className="region-actions">
+          {editing===index?<button type="button" aria-label="إنهاء التعديل" title="إنهاء التعديل" onClick={()=>edit(null)}><Check size={17}/></button>:
+           <button type="button" aria-label={"تعديل "+name} title="تعديل الاسم" onClick={()=>edit(index)}><Pencil size={16}/></button>}
+          <button type="button" aria-label={"حذف "+name} title="حذف المحافظة" onClick={()=>removeRegion(index)}><Trash2 size={16}/></button>
+         </div></td>
         </tr>)}</tbody>
        </table>
-       {!filtered.length&&<p className="prefs-help">لا توجد محافظة مطابقة.</p>}
+       {!filtered.length&&<p className="prefs-help">{form.regions.length?"لا توجد محافظة مطابقة.":"أضف محافظة لتحديد تكلفة التوصيل إليها."}</p>}
       </div>
      </div>
     </>}

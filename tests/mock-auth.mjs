@@ -25,7 +25,7 @@ export function mockAuth(){
   events.push(grant??action);
   if(action==="signup"||action==="admin/users"){
    const p=await request.json();
-   assert.match(p.email,/^01[0125]\d{8}@mustafa-store\.example\.com$/);
+   assert.match(p.email,/^01[0125]\d{8}@mustafa-store\.com$/);
    if(users.has(p.email))return fail("email_exists",422);
    if(action==="admin/users"){
     assert.ok(p.id&&p.email_confirm);

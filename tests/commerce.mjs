@@ -42,7 +42,7 @@ const upload=await import("../app/api/upload/route.ts");
 const customer={id:crypto.randomUUID(),name:"Test",phone:"01000000000"};
 const auth=mockAuth();
 const credentials={action:"login",phone:customer.phone,password:"Fixture-12345"};
-auth.add({id:customer.id,email:customer.phone+"@mustafa-store.example.com",password:credentials.password,
+auth.add({id:customer.id,email:customer.phone+"@mustafa-store.com",password:credentials.password,
  data:{full_name:customer.name,phone:customer.phone}});
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
@@ -124,7 +124,7 @@ const customerEndpoint=await import("../app/api/customer/route.ts");
 const signed=await customerEndpoint.POST(make(credentials));
 assert.equal(signed.status,200);
 const sessionCookie=signed.headers.get("set-cookie").split(";")[0];
-const body={id:crypto.randomUUID(),revision:1,accountId:customer.id,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
+const body={id:crypto.randomUUID(),revision:1,accountId:customer.id,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"مدينة نصر",region:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
 assert.equal((await admin.GET(make())).status,403);
 assert.equal((await admin.POST(make({type:"settings"}))).status,403);
 const dashboard=await admin.GET(make(undefined,true));
@@ -375,7 +375,7 @@ assert.equal((await modify({type:"settings",value:{...updated,shippingRates:{"ا
 const regional=await currentShop();
 assert.equal(regional.settings.whatsappTemplate,undefined);
 const checkout={...body,id:crypto.randomUUID(),revision:regional.revision,customer:{...body.customer,region:"الجيزة"},total:690};
-assert.equal((await orders.POST(regionRequest({...checkout,customer:body.customer}))).status,400);
+assert.equal((await orders.POST(regionRequest({...checkout,customer:{...body.customer,region:undefined}}))).status,400);
 assert.equal((await orders.POST(regionRequest({...checkout,total:675}))).status,409);
 assert.equal((await orders.POST(regionRequest(checkout))).status,200);
 assert.equal(byId(checkout.id).shipping,35);
@@ -438,6 +438,43 @@ assert.equal(reordered.whatsappTemplate,undefined);
 assert.equal((await saveSlides([])).status,200);
 assert.deepEqual((await currentShop()).settings.heroSlides,[]);
 console.log("PASS | hero slide validation, persistence, ordering, clearing and compatibility with other settings updates");
+delete process.env.VERCEL;
+process.env.VERCEL="1";
+// Only the saved list controls checkout, even when all prices use the default.
+const saveRegions=(shippingRegions,shippingRates={},disabledRegions=[])=>modify({type:"settings",
+ value:{...updated,shipping:60,codFee:0,freeShippingFrom:null,shippingRegions,shippingRates,disabledRegions,ordersOpen:true}});
+const regionalOrder=async (region,shipping,revision)=>{
+ revision??=(await currentShop()).revision;
+ const order={...body,revision,id:crypto.randomUUID(),total:640+shipping,customer:{...body.customer,region}};
+ const req=regionRequest(order);
+ req.headers.set("x-vercel-forwarded-for","192.0.2.25");
+ return orders.POST(req);
+};
+for(const invalid of [["القاهرة","القاهره"],["أسوان","اسوان"],[""],["   "],["__proto__"],["<b>محافظة</b>"]]){
+ assert.equal((await saveRegions(invalid)).status,400);
+}
+assert.equal((await saveRegions(["الجيزة"],{"محذوفة":15})).status,400);
+assert.equal((await saveRegions(["القاهرة","العاصمة الجديدة"],{})).status,200);
+const savedRegions=await currentShop();
+assert.deepEqual(savedRegions.settings.shippingRegions,["القاهرة","العاصمة الجديدة"]);
+assert.equal((await regionalOrder(undefined,60)).status,400);
+assert.equal((await regionalOrder("الجيزة",60)).status,409);
+assert.equal((await regionalOrder("العاصمة الجديدة",60)).status,200);
+const historical=tables.mustafa_orders.at(-1);
+assert.equal(historical.shipping,60);
+assert.equal((await saveRegions(["العاصمة الإدارية","الجيزة","أسوان"],{"العاصمة الإدارية":35,"الجيزة":0},["أسوان"])).status,200);
+assert.equal((await regionalOrder("العاصمة الجديدة",60)).status,409);
+assert.equal((await regionalOrder("العاصمة الإدارية",35,savedRegions.revision)).status,409);
+assert.equal((await regionalOrder("العاصمة الإدارية",0)).status,409);
+assert.equal((await regionalOrder("العاصمة الإدارية",35)).status,200);
+assert.equal((await regionalOrder("الجيزة",0)).status,200);
+assert.equal((await regionalOrder("أسوان",60)).status,409);
+assert.equal((await saveRegions([])).status,200);
+assert.deepEqual((await currentShop()).settings.shippingRegions,[]);
+assert.equal((await regionalOrder("القاهرة",60)).status,409);
+assert.equal(historical.customer.region,"العاصمة الجديدة");
+assert.equal(historical.shipping,60);
+console.log("PASS | shipping region CRUD, duplicate names, mandatory selection, rate validation, stale and disabled regions, old orders");
 delete process.env.VERCEL;
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);

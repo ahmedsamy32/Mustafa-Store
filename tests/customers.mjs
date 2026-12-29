@@ -88,7 +88,7 @@ const get=async cookie=>(await customers.GET(req(undefined,cookie))).json();
 const cookieOf=response=>response.headers.get("set-cookie").split(";")[0];
 const login={action:"login",phone:"01000000000",password:"Fixture-12345"};
 const signup={...login,action:"register",name:"عميلة تجريبية",phone:"+٢٠١٠٠٠٠٠٠٠٠٠",confirmation:login.password};
-const checkout={revision:1,customer:{name:"عميلة تجريبية",phone:login.phone,address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},
+const checkout={revision:1,customer:{name:"عميلة تجريبية",phone:login.phone,address:"عنوان تجريبي",city:"مدينة نصر",region:"القاهرة",note:"",email:""},
  method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2}]};
 const place=(cookie,extra)=>orders.POST(req({...checkout,id:crypto.randomUUID(),...extra},cookie));
 
@@ -115,14 +115,14 @@ assert.equal((await place("__Host-mustafa-customer="+"0".repeat(64),{})).status,
 assert.equal(tables.mustafa_orders.length,1);
 
 for(const input of [signup.phone,login.phone,"(010) 0000-0000","0020 10 0000 0000"])
- assert.equal(phoneToEmail(input),login.phone+"@mustafa-store.example.com");
+ assert.equal(phoneToEmail(input),login.phone+"@mustafa-store.com");
 assert.throws(()=>phoneToEmail("123"));
 const created=await post(signup);
 assert.equal(created.status,201);
 const header=created.headers.get("set-cookie");
 assert.match(header,/^__Host-mustafa-customer=[\w.-]+; Path=\/; Max-Age=604(?:800|799); HttpOnly; SameSite=Lax; Secure$/);
 const first=cookieOf(created);
-const identity=auth.users.get(login.phone+"@mustafa-store.example.com").user;
+const identity=auth.users.get(login.phone+"@mustafa-store.com").user;
 assert.deepEqual(identity.user_metadata,{phone:login.phone,full_name:signup.name});
 assert.equal(accounts[0].password_hash,null);
 assert.equal(accounts[0].auth_user_id,identity.id);
@@ -130,7 +130,7 @@ const customer={id:identity.id,name:signup.name,phone:login.phone};
 const initialResponse=await created.json();
 assert.deepEqual(initialResponse.customer,customer);
 assert.ok(initialResponse.remaining>0);
-assert.doesNotMatch(JSON.stringify(initialResponse)+first,/mustafa-store\.example\.com|access_token|refresh_token|Fixture-/);
+assert.doesNotMatch(JSON.stringify(initialResponse)+first,/mustafa-store\.com|access_token|refresh_token|Fixture-/);
 assert.deepEqual((await get(first)).customer,customer);
 assert.deepEqual((await get(first)).orders,[]);
 assert.deepEqual(await get(first.slice(0,-8)+"00000000"),{customer:null});
@@ -218,7 +218,7 @@ assert.equal(changed.status,200);
 const changedBody=await changed.json();
 assert.ok(changedBody.updated&&changedBody.remaining>0);
 assert.deepEqual(changedBody.customer,customer);
-assert.doesNotMatch(JSON.stringify(changedBody),/Fixture|access_token|password|mustafa-store\.example\.com/);
+assert.doesNotMatch(JSON.stringify(changedBody),/Fixture|access_token|password|mustafa-store\.com/);
 assert.deepEqual(await get(oldSession),{customer:null});
 const newCookie=cookieOf(changed);
 assert.deepEqual((await get(newCookie)).orders,history);
@@ -238,12 +238,12 @@ accounts.push(old);
 const oldLogin={...login,phone:old.phone};
 assert.equal((await post({...oldLogin,password:"wrong-old-password"})).status,401);
 assert.ok(old.password_hash);
-assert.equal(auth.users.has(old.phone+"@mustafa-store.example.com"),false);
+assert.equal(auth.users.has(old.phone+"@mustafa-store.com"),false);
 const upgraded=await post(oldLogin);
 assert.equal(upgraded.status,200);
 assert.equal(old.password_hash,null);
 assert.equal((await get(cookieOf(upgraded))).customer.id,old.id);
-assert.equal(auth.users.get(old.phone+"@mustafa-store.example.com").user.id,old.id);
+assert.equal(auth.users.get(old.phone+"@mustafa-store.com").user.id,old.id);
 assert.deepEqual((await get(cookieOf(upgraded))).orders,[]);
 console.log("PASS | verified Auth UUID, refresh rotation, invalid cookies and one-time upgrade preserving UUID");
 assert.deepEqual(await get(returning),{customer:null});

@@ -1,7 +1,7 @@
 import {readJson} from "@/lib/request-body";
 import {z} from "zod";
 import {db,json,invalid,error,getStore} from "@/lib/backend";
-import {delivery,governorates,hasRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
+import {delivery,activeRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
 import {withCustomer,pendingPayment,paymentResponse} from "@/lib/customer-session";
 import {startPayment} from "@/lib/paymob";
@@ -11,7 +11,7 @@ const input=z.object({
  id:z.string().uuid(),revision:z.number().int().nonnegative(),
  customer:z.object({
   name:z.string().trim().min(2).max(90),phone:z.string().transform(phone).refine(n=>mobile.test(n)),
-  address:z.string().trim().min(6).max(300),city:z.string().trim().min(2).max(60),region:z.enum(governorates).optional(),
+  address:z.string().trim().min(6).max(300),city:z.string().trim().min(2).max(60),region:z.string().max(60).optional(),
   note:z.string().trim().max(300),email:z.string().trim().max(150)
  }),
  method:z.enum(["cod","instapay","cash","card"]),reference:z.string().trim().transform(digits).pipe(z.string().max(75)),
@@ -48,8 +48,8 @@ export const POST=withCustomer("checkout",async(req,session)=>{
  if(settings.ordersOpen===false)return error("استقبال الطلبات الجديدة متوقف مؤقتًا. حاولي لاحقًا.",409);
  const changed=()=>error("تغيّر السعر أو التوافر. حدّثي الصفحة وراجعي السلة.",409);
  if(revision!==store.revision||new Set(items.map(p=>p.id)).size!==items.length)return changed();
- if(hasRegions(settings)&&!customer.region)return error("اختاري محافظة التوصيل.");
- if(customer.region&&settings.disabledRegions?.includes(customer.region))return error("التوصيل غير متاح لهذه المحافظة حاليًا.",409);
+ if(!customer.region)return error("اختاري محافظة التوصيل.");
+ if(!activeRegions(settings).includes(customer.region))return error("التوصيل غير متاح لهذه المحافظة حاليًا. حدّثي الصفحة لاختيار محافظة أخرى.",409);
  const categories=new Set(visibleCategories(store.categories).map(c=>c.id));
  const lines:Line[]=[];
  const totals=new Map<string,number>();
@@ -69,7 +69,7 @@ export const POST=withCustomer("checkout",async(req,session)=>{
   lines.push({id:item.id,count:l.count,price:item.price,name:item.name,photo:p.photo});
  }
  const subtotal=lines.reduce((s,p)=>s+p.price*p.count,0);
- const {shipping,fee}=delivery(settings,method,customer.region??"",subtotal);
+ const {shipping,fee}=delivery(settings,method,customer.region,subtotal);
  if(total!==subtotal+shipping+fee)return changed();
  const manual=method==="instapay"||method==="cash";
  if(manual && (!settings[method]||!/^[-a-zA-Z0-9_/.]{4,75}$/.test(reference)))return error("أدخلي رقم العملية الموجود في إيصال التحويل.");
