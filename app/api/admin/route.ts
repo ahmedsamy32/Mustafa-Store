@@ -64,12 +64,13 @@ async function handlePOST(req:Request){
   const current=await db.readSettings();
   const conflict=()=>error("تغيّرت بيانات المتجر. يرجى تحديث الصفحة ثم إعادة المحاولة.",409);
   if(current.revision!==a.revision)return conflict();
-  const {products,categories}=await db.store(Promise.resolve(current),true);
-  const ids=new Set(products.map(p=>p.id));
+  // The catalog RPC locks this same revision before writing. Reserve archived codes too.
+  const products=await db.allProducts(),categories=current.publicData.categories;
+  const ids=new Set(products.filter(p=>!p.details?.archived).map(p=>p.id));
   if(a.type==="saveProduct"){
    const p=a.value;
    if(!categories.some(c=>c.id===p.category))return error("يرجى اختيار قسم موجود.");
-   if(ids.has(p.id)===a.create)return conflict();
+   if(a.create?products.some(item=>item.id===p.id):!ids.has(p.id))return conflict();
    const issue=productProblem(p,products);
    if(issue)return error(issue);
    const quantity=variantSum(p.details.variants??[])??a.quantity;

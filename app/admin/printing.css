@@ -1,0 +1,79 @@
+.print-dialog .modal-inner{min-height:auto}
+.print-dialog .print-options{padding:18px 22px 22px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.print-dialog .print-options label,.print-dialog .print-options .error{margin:0}
+.print-options .select,.print-options select{width:100%;min-width:0}
+.print-options select[dir=ltr]{text-align:center;padding-inline:24px}
+.print-options .checklabel{font-size:.9rem}
+.print-options .print-hint,.print-options .draft-note{font-size:.82rem;line-height:1.65;color:var(--muted)}
+.print-options .draft-note{color:var(--wine)}
+.label-controls{display:grid;gap:12px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.label-preview,.invoice-preview{border:1px solid var(--border);border-radius:14px;background:#faf6f7}
+.label-preview{display:grid;place-items:center;min-height:182px;padding:16px 0}
+.label-preview .sticker{box-shadow:0 3px 14px #42202d18;border:0;outline:1px dashed #ccb7bf;outline-offset:3px;transform:scale(1.26)}
+.sticker{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:3mm 3.7mm minmax(0,1fr) 3.4mm 3.4mm;
+ width:40mm;height:25mm;box-sizing:border-box;padding:.6mm .85mm;background:#fff;color:#000;
+ font:600 7pt/1.15 Arabic,Arial,sans-serif;text-align:center;align-items:center;
+ overflow:hidden;break-inside:avoid;direction:rtl}
+.sticker.wide,.sticker.large{width:50mm}
+.sticker.large{height:30mm;grid-template-rows:3.6mm 4.2mm minmax(0,1fr) 4mm 4mm;font-size:8pt}
+.sticker-store{font:700 7pt/1 Arial,sans-serif}
+.sticker-name{display:flex;justify-content:center;gap:.5mm;overflow:hidden;line-height:3.7mm}
+.sticker-name bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sticker-name bdi+bdi{max-width:54%;flex-shrink:0}
+.sticker svg{width:100%;height:100%;display:block;min-height:0;align-self:stretch}
+.sticker-number{font:600 8pt/1 Arial,sans-serif;letter-spacing:.21mm}
+.sticker-bottom{display:flex;align-items:center;justify-content:space-evenly;gap:1mm;white-space:nowrap}
+.sticker-sku{font:600 6.8pt/1 Arial,sans-serif;overflow:hidden;text-overflow:ellipsis}
+.sticker-bottom strong{font-size:7pt}
+.sticker+.sticker{break-before:page}
+.modal.invoice-dialog{width:min(94%,720px)}
+.invoice-preview{max-height:48dvh;overflow:auto;padding:10px}
+.invoice{overflow-wrap:anywhere;background:#fff;color:#211b1e}
+.invoice-preview .invoice{padding:16px;margin:auto}
+.invoice h1,.invoice .invoice-date{text-align:center}
+.invoice h1{margin:12px 0 4px;font-size:1.28rem}
+.invoice h2{font-size:1rem;margin:12px 0 4px;color:var(--wine)}
+.invoice .brand>span{max-width:100%;white-space:normal}
+.invoice .order-table{margin-top:12px}
+.invoice .store-logo{object-fit:contain}
+.invoice tr{break-inside:avoid}
+.invoice tfoot{display:table-row-group}
+.invoice.receipt{width:80mm;padding:3mm 4mm;font:normal 9pt/1.45 Arabic,Arial,sans-serif;color:#000}
+.invoice.receipt .brand,.invoice.receipt h2,.invoice.receipt p{color:#000}
+.invoice.receipt p{margin:1mm 0;line-height:1.5}
+.invoice.receipt .brand>span{font-size:12pt}
+.invoice.receipt .brand img,.invoice.receipt .brand svg{height:10mm;width:10mm}
+.invoice.receipt h1{font-size:11pt;margin:2mm 0 1mm}
+.invoice.receipt h2{font-size:10pt;margin:2mm 0 0}
+.invoice.receipt .invoice-date{font-size:7.5pt}
+.invoice.receipt .order-thumb{display:none}
+.invoice.receipt .order-product{display:block}
+.invoice.receipt .order-table{table-layout:fixed;margin-top:2mm;border:0;border-radius:0;line-height:1.4}
+.invoice.receipt .order-table th,.invoice.receipt .order-table td{background:white;border:0;border-bottom:1px dashed #444;font-size:8pt;color:#000;padding:1.6mm .35mm;overflow-wrap:anywhere}
+.invoice.receipt thead th:nth-child(1){width:35%}
+.invoice.receipt thead th:nth-child(2){width:16%}
+.invoice.receipt .order-price{white-space:normal;font-size:7.5pt}
+.invoice.receipt tfoot tr:last-child>*{font-weight:800}
+@media screen and (max-width:420px){
+ .print-dialog .print-options{padding:14px}
+ .invoice-preview{padding:3px}
+ .invoice-preview .invoice{max-width:100%;padding:8px}
+ .invoice-preview .a4 .order-thumb{display:none}
+ .invoice-preview .a4 .order-table th,.invoice-preview .a4 .order-table td{padding:4px 2px;font-size:.72rem}
+ .label-preview .sticker{transform:scale(1.12)}
+}
+@media screen{
+ .print-host{position:fixed;inset:0 auto auto -10000px;visibility:hidden;pointer-events:none}
+}
+@media print{
+ @page{size:A4 portrait;margin:10mm}
+ html:has(.print-host),body:has(.print-host){overflow:visible!important;height:auto!important;background:white!important;margin:0!important;padding:0!important}
+ body:has(.print-host)>:not(.print-host),body:has(.print-host) dialog,body:has(.print-host) dialog::backdrop{display:none!important}
+ .print-host{display:block;margin:0;padding:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .print-host .a4{width:100%;font-size:11pt}
+ .print-host .a4 h1{font-size:19pt}
+ .print-host .a4 h2{font-size:13pt}
+ .print-host .a4 .brand img{width:19mm;height:19mm}
+ .print-host .a4 .order-table th,.print-host .a4 .order-table td{font-size:10pt}
+ .print-host .a4 .order-thumb{width:12mm;height:12mm}
+}

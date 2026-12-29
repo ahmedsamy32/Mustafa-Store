@@ -106,7 +106,7 @@ export default function Admin(){
  }}/>
  <div className="tabs">{["الطلبات","المنتجات","الأقسام","الإعدادات"].map((title,i)=><button key={i} disabled={busy} className={i===tab?"on":""} onClick={()=>{if(i!==tab&&!discardSettings())return;choose(i);notify("");fail("")}}>{[<Package key="o"/>,<ShoppingBag key="p"/>,<LayoutGrid key="c"/>,<Settings2 key="s"/>][i]}{title}</button>)}</div>
  {saved&&<p className="saved" role="status">{saved}</p>}{error&&<p className="error" role="alert">{error}</p>}
- {tab===0&&<Orders orders={orders} photos={store.orderPhotos} template={s.whatsappTemplate} store={s.name} change={order=>{
+ {tab===0&&<Orders orders={orders} logo={s.logo} photos={store.orderPhotos} template={s.whatsappTemplate} store={s.name} change={order=>{
   list(current=>current.map(o=>o.id===order.id?order:o));notify("تم تحديث الطلب رقم "+numberOf(order.id,order.order_number));
  }}/>}
  {tab===1&&<Products store={store} inventory={inventory} busy={busy} updated={(result,message)=>{

@@ -1,6 +1,6 @@
 import type {Product} from "./catalog";
 export type Option={name:string;values:string[]};
-export type Variant={id:string;values:string[];price?:number;quantity?:number;sku?:string;soldOut?:boolean};
+export type Variant={id:string;values:string[];price?:number;quantity?:number;sku?:string;barcode?:string;soldOut?:boolean};
 export type Details={
  slug?:string;short?:string;subcategory?:string;brand?:string;tags?:string[];
  gallery?:string[];video?:string;cost?:number;taxIncluded?:boolean;
@@ -12,7 +12,7 @@ export type Details={
 export const statuses={shown:"معروض",draft:"مسودة",hidden:"مخفي"};
 export const stocks={available:"متوفر",low:"منخفض",empty:"نفد",unknown:"غير مسجّل"};
 export const statusOf=(p:Product)=>p.shown?"shown":p.details?.draft?"draft":"hidden";
-export const skuOf=(p:Product)=>p.details?.sku||p.id.toUpperCase();
+export const skuOf=(p:Product)=>p.details?.sku||(/^[\da-f-]{36}$/i.test(p.id)?"—":p.id.toUpperCase());
 export const slugOf=(p:Product)=>p.details?.slug||p.id;
 export const slugify=(s:string)=>s.trim().normalize("NFC").toLowerCase().replace(/[ً-ْـ]/g,"").replace(/[^\p{L}\p{N}_]+/gu,"-").replace(/^-+|-+$/g,"");
 export const tokens=(s:string)=>Array.from(new Set(s.split(/[,،\n]/).map(v=>v.trim()).filter(Boolean)));

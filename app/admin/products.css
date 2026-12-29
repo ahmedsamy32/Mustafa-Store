@@ -15,7 +15,7 @@
 .catalog-selection label,.mark-product{margin:0;cursor:pointer;gap:9px;font-size:.86rem}
 .manage-products input[type=checkbox],.product-form input[type=checkbox]{margin:0;cursor:pointer}
 .catalog-table{border-radius:15px;border:1px solid var(--border)}
-.catalog-table .catalog-row,.catalog-header{display:grid;align-items:center;grid-template-columns:20px 54px minmax(135px,1.7fr) minmax(90px,1fr) minmax(90px,1fr) 110px 105px 116px;gap:12px;padding:11px 14px}
+.catalog-table .catalog-row,.catalog-header{display:grid;align-items:center;grid-template-columns:20px 54px minmax(135px,1.7fr) minmax(90px,1fr) minmax(90px,1fr) 110px 105px 152px;gap:12px;padding:11px 14px}
 .catalog-header{border-radius:15px 15px 0 0;font-size:.82rem;background:#fcf7f8;font-weight:620;color:#684954}
 .catalog-header>span:first-child{grid-column:1/4;padding-inline-start:32px}
 .catalog-header>span:last-child{text-align:center}
@@ -98,7 +98,7 @@
 .variants thead{background:var(--pale);color:var(--wine)}
 .variants td,.variants th{padding:7px;border-bottom:1px solid var(--border)}
 .variants input:not([type=checkbox]){padding:6px;font-size:.85rem}
-.variants th:first-child{width:30%;overflow-wrap:anywhere}
+.variants th:first-child{overflow-wrap:anywhere}
 .weight-entry{gap:6px;min-width:0}
 .weight-entry .select{flex:0 0 85px}
 .editor-bottom{position:sticky;bottom:0;z-index:2;padding:12px 18px max(12px,env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--border);box-shadow:0 -5px 20px #52112b08}
@@ -108,7 +108,7 @@
 .editor-bottom .error{margin-top:0;font-size:.87rem}
 @media(max-width:1080px){
  .catalog-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
- .catalog-table .catalog-row,.catalog-header{grid-template-columns:18px 47px minmax(100px,1.6fr) 1fr 90px 100px 82px 100px;gap:8px;padding:10px}
+ .catalog-table .catalog-row,.catalog-header{grid-template-columns:18px 47px minmax(100px,1.6fr) 1fr 90px 100px 82px 132px;gap:8px;padding:10px}
  .catalog-table .catalog-actions .icon{width:31px}
  .catalog-table .publish-control{flex-direction:column;gap:0}
 }
@@ -166,3 +166,35 @@
  .editor-bottom{padding-inline:10px}
  .modal.product-drawer .modal-head{padding:9px 13px}
 }
+.id-field{display:flex;gap:5px 12px;flex-wrap:wrap;align-content:start}
+.id-field label{width:100%}
+.id-field button,.variant-tools button{display:inline-flex;align-items:center;gap:4px;color:var(--wine);font-size:.78rem;font-weight:660;padding-block:5px}
+.id-field button:hover{text-decoration:underline}
+.id-field svg,.variant-tools svg{width:16px;height:16px}
+.code-help,.code-error{grid-column:1/-1;margin:0}
+.variants th:first-child{width:17%}
+.variants th:nth-child(2),.variants th:nth-child(3){width:12%}
+.variants th:nth-child(4){width:22%}
+.variants th:nth-child(6){width:74px}
+.variants .variant-tools{white-space:nowrap;padding:1px}
+.variants .variant-tools button{width:34px;height:34px}
+@media(max-width:700px){
+ .variants,.variants tbody{display:block}
+ .variants thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .variants tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;border-bottom:1px solid var(--border);padding:7px}
+ .variants tr:last-child{border:0}
+ .variants tr th:first-child{width:auto;grid-column:1;grid-row:1}
+ .variants th,.variants td{border:0;display:block}
+ .variants .variant-tools{grid-column:2;grid-row:1;text-align:end}
+ .variants td[data-field]::before{content:attr(data-field);font-size:.76rem;color:var(--muted);display:block}
+ .variants td[data-field="SKU"],.variants td[data-field="الباركود"]{grid-column:1/-1}
+}
+@media(max-width:580px){
+ .catalog-table .catalog-row{grid-template-areas:"mark photo name name" "mark photo category price" "stock stock publish publish" "actions actions actions actions"}
+ .catalog-table .catalog-actions,.catalog-cards .catalog-actions{justify-content:space-around}
+ .catalog-table .catalog-actions{border-top:1px solid var(--border);padding-top:4px}
+ .catalog-table .catalog-actions .icon{width:38px}
+ .catalog-cards .catalog-actions .icon{width:26px}
+ .catalog-table .publish-control{justify-self:end}
+}
+@media(max-width:355px){.catalog-cards{grid-template-columns:minmax(0,1fr)}}

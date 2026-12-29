@@ -1,8 +1,10 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
-import {ArrowLeft,ArrowRight,Boxes,Camera,ChevronDown,FileText,ImagePlus,Layers3,Plus,Save,Search,Tags,Trash2,Truck,X} from "lucide-react";
-import {money,request,type Product,type Store} from "@/lib/catalog";
-import {combinations,skuOf,slugify,statusOf,tokens,variantSum,type Details} from "@/lib/products";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {Barcode,Printer,RefreshCw,ArrowLeft,ArrowRight,Boxes,Camera,ChevronDown,FileText,ImagePlus,Layers3,Plus,Save,Search,Tags,Trash2,Truck,X} from "lucide-react";
+import {codeIndex,codeProblem,fillCodes,fillVariants,generateBarcode,generateSku} from "@/lib/product-codes";
+import {BarcodeDialog,labelItems} from "./printing";
+import {digits,money,request,type Product,type Store} from "@/lib/catalog";
+import {combinations,slugify,statusOf,tokens,variantSum,type Details,type Variant} from "@/lib/products";
 import {Select,Modal} from "../ui";
 import type {CatalogResult} from "./Products";
 
@@ -25,13 +27,60 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
  const [sale,price]=useState(String(p.price||"")),[cost,setCost]=useState(String(d.cost??""));
  const [media,update]=useState<Media[]>(()=>[p.photo,...d.gallery??[]].filter(Boolean).map(url=>({url})));
  const objectUrls=useRef<string[]>([]);
- const [choices,configure]=useState<Choice[]>(()=>d.options?.map(o=>({name:o.name,content:o.values.join("، ")}))??[]);
- const [variants,modify]=useState(()=>new Map(d.variants?.map(v=>[comboKey(v.values),v])??[]));
+ const [choices,setChoices]=useState<Choice[]>(()=>d.options?.map(o=>({name:o.name,content:o.values.join("، ")}))??[]);
+ const [name,setName]=useState(p.name);
+ const reserved=useMemo(()=>codeIndex(store.products,p.id),[store.products,p.id]);
+ const [codes,setCodes]=useState(()=>fillCodes(p,store.categories,reserved));
+ const [automatic,setAutomatic]=useState(!d.sku);
+ const [label,setLabel]=useState<number|null>(null);
+ const [variants,modify]=useState<Map<string,Variant>>(()=>new Map(codes.variants.map(v=>[comboKey(v.values),v])));
+ const manual=useRef(new Set(codes.variants.filter(v=>!v.sku.startsWith(codes.sku+"-")||!/^\d{2,}$/.test(v.sku.slice(codes.sku.length+1))).map(v=>v.id)));
  const [qty,setQty]=useState(String(quantity??""));
  const [slug,setSlug]=useState(d.slug??"");
  const options=split(choices),rows=combinations(options);
- const active=(rows??[]).map(values=>variants.get(comboKey(values))??{values,id:""});
+ const active=(rows??[]).map(values=>variants.get(comboKey(values))!);
+ const parent={sku:codes.sku.trim(),barcode:codes.barcode.trim()};
+ const problem=codeProblem([parent,...active],reserved);
+ const missing=!parent.sku||!parent.barcode||active.some(v=>!v.sku?.trim()||!v.barcode);
+ const invalid=problem||(missing?"يلزم رمز SKU وباركود للمنتج ولكل متغير. يمكن توليد الأكواد من قسم المخزون.":"");
  const sum=variantSum(active);
+ function configure(next:Choice[]){
+  const values=combinations(split(next))??[];
+  const existing=values.map(values=>variants.get(comboKey(values))??{id:crypto.randomUUID(),values});
+  const filled=fillVariants(parent,existing,reserved),changed=new Map(variants);
+  for(const [i,v] of filled.entries()){
+   if(existing[i].sku===undefined)manual.current.delete(v.id);
+   changed.set(comboKey(v.values),v);
+  }
+  modify(changed);setChoices(next);alert("");
+ }
+ function changeSku(sku:string,auto=false){
+  const next=new Map(variants);
+  for(const [key,v] of variants){
+   if(manual.current.has(v.id))continue;
+   const suffix=v.sku?.match(/-\d{2,}$/)?.[0];
+   if(suffix)next.set(key,{...v,sku:sku.trim().slice(0,58)+suffix});
+  }
+  modify(next);setAutomatic(auto);setCodes({...codes,sku});alert("");
+ }
+ function regenerate(category=root){
+  try{
+   const used=codeIndex([...store.products,{...p,details:{variants:active}}]);
+   changeSku(generateSku(store.categories.find(c=>c.id===category),used,codes.sku),true);
+  }catch(err){alert((err as Error).message)}
+ }
+ function newBarcode(row?:Variant){
+  const used=codeIndex([...store.products,{...p,details:{...parent,variants:active}}]);
+  const value=generateBarcode(used);
+  if(row)variantChange(row.values,"barcode",value);
+  else setCodes({...codes,barcode:value});
+  alert("");
+ }
+ function preview(index:number){
+  if(invalid)return alert(invalid);
+  if(!name.trim()||Number(sale)<=0)return alert("يلزم اسم المنتج وسعر البيع قبل طباعة الباركود.");
+  alert("");setLabel(index);
+ }
  const margin=Number(sale)>0&&cost!==""?((Number(sale)-Number(cost))*100/Number(sale)).toFixed(1):null;
  useEffect(()=>()=>objectUrls.current.forEach(url=>URL.revokeObjectURL(url)),[]);
  function addImages(files:File[]){
@@ -51,9 +100,11 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
   copy.splice(next,0,item);
   update(copy);
  }
- function variantChange(values:string[],field:"sku"|"quantity"|"price",raw:string){
+ function variantChange(values:string[],field:"sku"|"barcode"|"quantity"|"price",raw:string){
   const key=comboKey(values),old=variants.get(key)??{id:crypto.randomUUID(),values};
-  modify(new Map(variants).set(key,{...old,[field]:field==="sku"?raw:parseNumber(raw)}));
+  if(field==="sku")manual.current.add(old.id);
+  modify(new Map(variants).set(key,{...old,[field]:field==="sku"||field==="barcode"?raw:parseNumber(raw)}));
+  alert("");
  }
  function dimension(key:Dimension,title:string){
   return <label>{title}<input type="number" min="0" max="1000000" step="any" name={key} dir="ltr" defaultValue={d[key]}/></label>
@@ -64,6 +115,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
   const data=new FormData(e.currentTarget);
   const text=(key:string)=>String(data.get(key)??"").trim();
   const number=(key:string)=>parseNumber(text(key));
+  if(invalid)return alert(invalid);
   if(!media.length)return alert("الصورة الرئيسية للمنتج مطلوبة.");
   if(tokens(text("tags")).length>40||tokens(text("tags")).some(t=>t.length>50))return alert("الحد الأقصى ٤٠ وسمًا و٥٠ حرفًا لكل وسم.");
   if(options.some(option=>option.values.some(v=>v.length>48)))return alert("الحد الأقصى لكل قيمة من قيم الخيار ٤٨ حرفًا.");
@@ -87,7 +139,7 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     slug:slugify(slug),short:text("short"),brand:text("brand"),subcategory:text("subcategory"),tags:tokens(text("tags")),
     gallery:photos.slice(1),video:text("video"),cost:parseNumber(cost),taxIncluded:data.has("taxIncluded"),
     sku:text("sku"),barcode:text("barcode"),threshold:number("threshold"),backorder:data.has("backorder"),
-    options,variants:active.map(v=>({...v,id:v.id||crypto.randomUUID()})),
+    options,variants:active.map(v=>({...v,sku:v.sku?.trim()})),
     weight:number("weight"),unit:text("unit")==="kg"?"kg":"g",length:number("length"),width:number("width"),height:number("height"),
     draft:text("status")==="draft",featured:data.has("featured"),metaTitle:text("metaTitle"),metaDescription:text("metaDescription")
    };
@@ -106,8 +158,8 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     <section className="editor-box">
      <h3><FileText/>المعلومات الأساسية</h3>
      <div className="editor-pair">
-      <label>اسم المنتج *<input name="name" dir="auto" required minLength={2} maxLength={80} defaultValue={p.name} placeholder="مثال، سلسلة لؤلؤ"/></label>
-      <label>القسم الرئيسي *<Select name="category" required value={root} onChange={e=>setRoot(Number(e.target.value))}>
+      <label>اسم المنتج *<input name="name" dir="auto" required minLength={2} maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="مثال، سلسلة لؤلؤ"/></label>
+      <label>القسم الرئيسي *<Select name="category" required value={root} onChange={e=>{const id=Number(e.target.value);setRoot(id);if(automatic)regenerate(id)}}>
        {store.categories.filter(c=>c.parent==null).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
      </div>
      {children.length>0&&<label>القسم الفرعي<Select key={root} name="child" defaultValue={selected?.parent===root?p.category:""}>
@@ -157,8 +209,17 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
     <section className="editor-box">
      <h3><Boxes/>المخزون</h3>
      <div className="editor-pair">
-      <label>رمز SKU<input name="sku" dir="ltr" maxLength={64} defaultValue={d.sku} placeholder={skuOf(p)}/></label>
-      <label>الباركود / GTIN<input name="barcode" dir="ltr" maxLength={64} defaultValue={d.barcode}/></label>
+      <div className="id-field">
+       <label>رمز SKU<input required name="sku" dir="ltr" maxLength={64} value={codes.sku} onChange={e=>changeSku(e.target.value)}/></label>
+       <button type="button" aria-label="توليد جديد لرمز SKU" onClick={()=>regenerate()}><RefreshCw/>توليد جديد</button>
+      </div>
+      <div className="id-field">
+       <label>الباركود / GTIN<input required name="barcode" dir="ltr" inputMode="numeric" maxLength={14} value={codes.barcode} onChange={e=>{setCodes({...codes,barcode:digits(e.target.value).replace(/[\s-]/g,"")});alert("")}}/></label>
+       <button type="button" aria-label="توليد جديد للباركود" onClick={()=>newBarcode()}><RefreshCw/>توليد جديد</button>
+       <button type="button" onClick={()=>preview(0)}><Barcode/>طباعة باركود</button>
+      </div>
+      {problem&&<p className="error code-error" role="alert">{problem}</p>}
+      <small className="code-help">الباركود التلقائي للاستخدام داخل المتجر. يمكن إدخال GTIN جاهز بدلًا منه.</small>
       <label>الكمية المتوفرة<input type="number" dir="ltr" min="0" max="9999999" name="quantity" readOnly={sum!==undefined} value={sum??qty} onChange={e=>setQty(e.target.value)} placeholder="غير مسجّلة"/></label>
       <label>حد التنبيه<input name="threshold" type="number" dir="ltr" min="0" max="9999999" defaultValue={d.threshold} placeholder="5"/></label>
      </div>
@@ -176,13 +237,18 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
      {choices.length<3&&<button className="add-choice" type="button" onClick={()=>configure([...choices,{name:"",content:""}])}><Plus size={16}/>إضافة خيار</button>}
      {!rows&&<p className="error">عدد التركيبات أكبر من ١٠٠. يرجى تقليل عدد القيم.</p>}
      {!!active.length&&<div className="variants-scroll"><table className="variants">
-      <thead><tr><th>التركيبة</th><th>السعر</th><th>الكمية</th><th>SKU</th></tr></thead>
-      <tbody>{active.map(v=>{
+      <thead><tr><th>التركيبة</th><th>السعر</th><th>الكمية</th><th>SKU</th><th>الباركود</th><th>إجراءات</th></tr></thead>
+      <tbody>{active.map((v,i)=>{
        const name=v.values.join(" / ");
-       return <tr key={comboKey(v.values)}><th scope="row"><bdi>{name}</bdi></th>
-        <td><input type="number" aria-label={"سعر "+name} min="1" max="500000" placeholder={sale||"الأساسي"} dir="ltr" value={v.price??""} onChange={e=>variantChange(v.values,"price",e.target.value)}/></td>
-        <td><input type="number" aria-label={"كمية "+name} min="0" max="9999999" dir="ltr" value={v.quantity??""} onChange={e=>variantChange(v.values,"quantity",e.target.value)}/></td>
-        <td><input aria-label={"SKU "+name} maxLength={64} dir="ltr" value={v.sku??""} onChange={e=>variantChange(v.values,"sku",e.target.value)}/></td></tr>
+       return <tr key={comboKey(v.values)}>
+        <th scope="row"><bdi>{name}</bdi></th>
+        <td data-field="السعر"><input type="number" aria-label={"سعر "+name} min="1" max="500000" placeholder={sale||"الأساسي"} dir="ltr" value={v.price??""} onChange={e=>variantChange(v.values,"price",e.target.value)}/></td>
+        <td data-field="الكمية"><input type="number" aria-label={"كمية "+name} min="0" max="9999999" dir="ltr" value={v.quantity??""} onChange={e=>variantChange(v.values,"quantity",e.target.value)}/></td>
+        <td data-field="SKU"><input required aria-label={"SKU "+name} maxLength={64} dir="ltr" value={v.sku??""} onChange={e=>variantChange(v.values,"sku",e.target.value)}/></td>
+        <td data-field="الباركود"><input required aria-label={"باركود "+name} inputMode="numeric" maxLength={14} dir="ltr" value={v.barcode??""} onChange={e=>variantChange(v.values,"barcode",digits(e.target.value).replace(/[\s-]/g,""))}/></td>
+        <td className="variant-tools"><button type="button" className="icon" title="توليد باركود جديد" aria-label={"توليد باركود "+name} onClick={()=>newBarcode(v)}><RefreshCw/></button>
+         <button type="button" className="icon" title="طباعة باركود" aria-label={"طباعة باركود "+name} onClick={()=>preview(i+1)}><Printer/></button></td>
+       </tr>
       })}</tbody>
      </table></div>}
     </section>
@@ -209,5 +275,6 @@ export default function ProductEditor({product:p,store,mode,quantity,close,done}
      <button className="secondary" type="button" onClick={close} disabled={busy}>إلغاء</button></div>
    </div>
   </form>
+  {label!==null&&<BarcodeDialog draft items={labelItems({...p,name,price:Number(sale),details:{...parent,variants:active}})} start={label} close={()=>setLabel(null)}/>}
  </Modal>
 }

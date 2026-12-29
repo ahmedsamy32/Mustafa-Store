@@ -271,7 +271,7 @@ export function database(config:Config){
    customer_id:"eq."+userId,id:"eq."+id,select:statusFields+",items"
   }));
  }
- return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
+ return {store,allProducts,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
   customerStatus,wishlist,setFavorite,customerLogin,linkCustomer,
   customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"id,order_number,created,total,status,payment,method,items,shipping,cod_fee",order:"created.desc,id.desc",limit:"20"}),
   orders:(offset:number)=>rows<Order>("mustafa_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),

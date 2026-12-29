@@ -1,10 +1,11 @@
 "use client";
 import {useState} from "react";
-import {Copy,Grid2X2,Layers3,List,PackageOpen,Pencil,Plus,Search,Star,Trash2,X} from "lucide-react";
+import {Barcode,Copy,Grid2X2,Layers3,List,PackageOpen,Pencil,Plus,Search,Star,Trash2,X} from "lucide-react";
 import {inCategory,normalize,request,type Product,type Store} from "@/lib/catalog";
 import type {Inventory} from "@/lib/order-tools";
 import {skuOf,statuses,statusOf,stocks,stockOf} from "@/lib/products";
 import {Modal,Select} from "../ui";
+import {BarcodeDialog,labelItems} from "./printing";
 import ProductEditor from "./ProductEditor";
 import "./products.css";
 
@@ -13,6 +14,7 @@ type Editor={product:Product;mode:"create"|"edit"|"duplicate"};
 type Props=CatalogResult&{busy:boolean;updated:(result:CatalogResult,message:string)=>void};
 
 export default function Products({store,inventory,busy,updated}:Props){
+ const [labels,preview]=useState<Product|null>(null);
  const [editor,edit]=useState<Editor|null>(null);
  const [query,search]=useState(""),[category,choose]=useState(""),[state,filter]=useState(""),[stock,byStock]=useState("");
  const [grid,setGrid]=useState(false),[selected,select]=useState<string[]>([]);
@@ -21,7 +23,7 @@ export default function Products({store,inventory,busy,updated}:Props){
  const names=new Map(categories.map(c=>[c.id,c.name]));
  const visible=products.filter(p=>{
   const d=p.details;
-  const terms=[p.name,skuOf(p),names.get(p.category),d?.brand,d?.barcode,d?.subcategory,...d?.tags??[],...d?.variants?.map(v=>v.sku)??[]];
+  const terms=[p.name,skuOf(p),names.get(p.category),d?.brand,d?.barcode,d?.subcategory,...d?.tags??[],...d?.variants?.flatMap(v=>[v.sku,v.barcode])??[]];
   return (!category||inCategory(categories,p.category,Number(category)))&&(!state||statusOf(p)===state)&&(!stock||stockOf(p,inventory[p.id])===stock)&&
    normalize(terms.join(" ")).includes(normalize(query));
  });
@@ -36,7 +38,7 @@ export default function Products({store,inventory,busy,updated}:Props){
  function duplicate(p:Product){
   const {sku,slug,barcode,...details}=p.details??{};
   edit({mode:"duplicate",product:{...p,id:crypto.randomUUID(),name:p.name.slice(0,70)+" (نسخة)",shown:false,
-   details:{...details,draft:true,featured:false,variants:details.variants?.map(v=>({...v,id:crypto.randomUUID(),sku:"",quantity:undefined}))}}});
+   details:{...details,draft:true,featured:false,variants:details.variants?.map(v=>({...v,id:crypto.randomUUID(),sku:"",barcode:"",quantity:undefined}))}}});
  }
  async function run(operation:"show"|"hide"|"archive",ids:string[]){
   if(locked||!ids.length)return;
@@ -67,6 +69,7 @@ export default function Products({store,inventory,busy,updated}:Props){
    <div className="catalog-actions">
     <button className="icon" disabled={locked} title="تعديل" aria-label={"تعديل "+p.name} onClick={()=>edit({mode:"edit",product:p})}><Pencil/></button>
     <button className="icon" disabled={locked} title="نسخ المنتج" aria-label={"نسخ "+p.name} onClick={()=>duplicate(p)}><Copy/></button>
+    <button className="icon" disabled={locked} title="طباعة باركود" aria-label={"طباعة باركود "+p.name} onClick={()=>preview(p)}><Barcode/></button>
     <button className="icon danger" disabled={locked} title="حذف" aria-label={"حذف "+p.name} onClick={()=>{fail("");remove([p.id])}}><Trash2/></button>
    </div>
   </article>
@@ -74,7 +77,7 @@ export default function Products({store,inventory,busy,updated}:Props){
  return <section className="manage-products" aria-label="إدارة المنتجات">
   <div className="catalog-top">
    <h3>المنتجات <span>({products.length})</span></h3>
-   <div className="order-search"><Search size={18}/><input type="search" placeholder="بحث بالاسم أو القسم أو رمز SKU" aria-label="البحث في المنتجات" value={query}
+   <div className="order-search"><Search size={18}/><input type="search" placeholder="بحث بالاسم أو القسم أو SKU أو الباركود" aria-label="البحث في المنتجات" value={query}
     onChange={e=>{select([]);search(e.target.value)}}/>{query&&<button aria-label="مسح البحث" onClick={()=>{select([]);search("")}}><X size={16}/></button>}</div>
    <button className="primary" disabled={locked||!categories.length} onClick={create}><Plus size={18}/>إضافة منتج</button>
   </div>
@@ -107,6 +110,7 @@ export default function Products({store,inventory,busy,updated}:Props){
    {visible.map(entry)}
   </div>:<div className="empty"><PackageOpen className="stamp"/><h3>{products.length?"لا توجد منتجات مطابقة":"لا توجد منتجات حتى الآن"}</h3>
    {products.length>0&&<button className="text-button" onClick={reset}>مسح البحث والفلاتر</button>}</div>}
+  {labels&&<BarcodeDialog items={labelItems(labels)} close={()=>preview(null)}/>}
   {editor&&<ProductEditor key={editor.product.id} {...editor} store={store} quantity={inventory[editor.product.id]} close={()=>edit(null)}
     done={data=>{reset();edit(null);fail("");updated(data,"تم حفظ المنتج.")}}/>}
   {removing.length>0&&<Modal title="تأكيد الحذف" size="center" close={()=>{if(!pending)remove([])}}>

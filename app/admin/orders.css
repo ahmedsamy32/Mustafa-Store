@@ -96,7 +96,7 @@
 .status-field select{height:42px;padding-block:5px;font-size:.89rem}
 .order-actions button{flex:none}
 .older{margin:18px auto}
-.invoice{display:none}
+
 @media(max-width:1040px){
  .metric{padding:13px 10px;gap:8px}
  .metric-symbol{width:32px;height:32px;border-radius:10px}
@@ -182,14 +182,4 @@
  .admin .csv{padding-inline:7px}
  .order-search input[type=search]{font-size:.76rem}
  .order-table .order-price{font-size:.73rem}
-}
-@media print{
- body:has(.invoice)>:not(.invoice){display:none!important}
- .invoice{display:block;color:#211b1e;overflow-wrap:anywhere}
- .invoice h1{text-align:center;margin:20px 0 10px;font-size:20pt}
- .invoice h2{font-size:14pt;margin:16px 0 6px}
- .invoice .brand .long{max-width:100%}
- .invoice .order-table{margin-top:16px}
- .invoice tr{break-inside:avoid}
- .invoice tfoot{display:table-row-group}
 }

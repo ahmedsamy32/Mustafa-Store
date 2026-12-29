@@ -28,7 +28,7 @@ export function Brand({name,logo}:{name:string;logo?:string}){
 }
 export function Modal({title,close,children,size=""}:{title:string;close:()=>void;children:ReactNode;size?:string}){
  const ref=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const dialog=ref.current!;dialog.showModal(); document.body.style.overflow="hidden";return ()=>{dialog.close();document.body.style.overflow=""}},[]);
+ useEffect(()=>{const dialog=ref.current!,previous=document.body.style.overflow;dialog.showModal();document.body.style.overflow="hidden";return ()=>{dialog.close();document.body.style.overflow=previous}},[]);
  return <dialog ref={ref} className={"modal "+size} aria-label={title} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===e.currentTarget)close()}}>
  <div className="modal-inner"><div className="modal-head"><h2>{title}</h2><button aria-label="إغلاق" className="icon" onClick={close}><X/></button></div>
  {children}</div></dialog>

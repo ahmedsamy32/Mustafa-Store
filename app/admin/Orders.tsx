@@ -1,10 +1,10 @@
 "use client";
-import {useMemo,useState} from "react";
-import {createPortal,flushSync} from "react-dom";
+import {useMemo,useRef,useState} from "react";
+import {PrintButton} from "./printing";
 import {Check,ChevronDown,Copy,Download,MapPin,MessageCircle,Package,Phone,Printer,Save,Search,X} from "lucide-react";
-import {methods,numberOf,payments,request,type Order} from "@/lib/catalog";
+import {storeIcon,methods,numberOf,payments,request,type Order} from "@/lib/catalog";
 import {contactText,destination,dateOf,orderLabels,ordersCsv,payLabels,searchOrders,timeOf,whatsapp,type Filter} from "@/lib/order-tools";
-import {Brand,OrderProduct,Select} from "../ui";
+import {Brand,Modal,OrderProduct,Select} from "../ui";
 
 const filters=["all","new","confirmed","sent","delivered","cancelled"] as const;
 const size=50;
@@ -29,19 +29,31 @@ function OrderTable({order:o,visible=true}:{order:Order;visible?:boolean}){
  </table>
 }
 
-function Invoice({order:o,store}:{order:Order;store:string}){
+function Invoice({order:o,store,logo,close}:{order:Order;store:string;logo?:string;close:()=>void}){
  const c=o.customer;
- return <article className="invoice" dir="rtl">
-  <Brand name={store}/>
-  <h1>فاتورة طلب <span dir="ltr">#{numberOf(o.id,o.order_number)}</span></h1>
-  <p>تاريخ الطلب <bdi dir="ltr">{dateOf(o.created)}</bdi> · {timeOf(o.created)} بتوقيت القاهرة</p>
-  <h2>بيانات العميل</h2>
-  <p><bdi>{c.name}</bdi> · <span dir="ltr">{c.phone}</span></p>
-  <p><bdi>{destination(o)}، {c.address}</bdi></p>
-  <h2>تفاصيل الطلب</h2>
-  <p>{orderLabels[o.status]} · {methods[o.method]} · {payments[o.payment]}</p>
-  <OrderTable order={o}/>
- </article>
+ const source=useRef<HTMLElement>(null);
+ const [paper,choose]=useState<"a4"|"receipt">("a4");
+ return <Modal title="طباعة الفاتورة" size="center print-dialog invoice-dialog" close={close}>
+  <div className="print-options">
+   <label>مقاس الفاتورة<Select value={paper} onChange={e=>choose(e.target.value==="receipt"?"receipt":"a4")}>
+    <option value="a4">A4 طولي</option><option value="receipt">حراري 80 مم</option>
+   </Select></label>
+   <div className="invoice-preview">
+    <article ref={source} className={"invoice "+paper} dir="rtl">
+     <Brand name={store} logo={logo?storeIcon(logo):undefined}/>
+     <h1>فاتورة طلب <bdi dir="ltr">#{numberOf(o.id,o.order_number)}</bdi></h1>
+     <p className="invoice-date">تاريخ الطلب <bdi dir="ltr">{dateOf(o.created)}</bdi> · {timeOf(o.created)} بتوقيت القاهرة</p>
+     <h2>بيانات التوصيل</h2>
+     <p><bdi>{c.name}</bdi> · <bdi dir="ltr">{c.phone}</bdi></p>
+     <p><bdi>{destination(o)}، {c.address}</bdi></p>
+     <h2>تفاصيل الطلب</h2>
+     <p>{orderLabels[o.status]} · {methods[o.method]} · {payments[o.payment]}</p>
+     <OrderTable order={o}/>
+    </article>
+   </div>
+   <PrintButton source={source} paper={paper}/>
+  </div>
+ </Modal>;
 }
 
 function Contact({order:o,template}:{order:Order;template?:string}){
@@ -62,7 +74,7 @@ function Contact({order:o,template}:{order:Order;template?:string}){
    </button>
   </div>
   {copied==="error"&&<label>تعذّر النسخ التلقائي. يمكن نسخ البيانات من هنا<textarea value={contactText(o)} rows={3} readOnly onFocus={e=>e.target.select()}/></label>}
-  <div className="order-address"><MapPin size={16}/><span><bdi>{c.city}</bdi>، <bdi>{c.address}</bdi></span></div>
+  <div className="order-address"><MapPin size={16}/><span><bdi>{destination(o)}</bdi>، <bdi>{c.address}</bdi></span></div>
   {c.email&&<p><span dir="ltr">{c.email}</span></p>}
   {c.note&&<p className="customer-note"><b>ملاحظات العميل </b><bdi>{c.note}</bdi></p>}
   <p className="order-method">{methods[o.method]} · {payments[o.payment]}</p>
@@ -119,16 +131,11 @@ function exportOrders(orders:Order[]){
  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 
-export function Orders({orders,photos,store,template,change}:{orders:Order[];template?:string;photos?:Record<string,string>;store:string;change:(next:Order)=>void}){
+export function Orders({orders,photos,store,logo,template,change}:{orders:Order[];logo?:string;template?:string;photos?:Record<string,string>;store:string;change:(next:Order)=>void}){
  const [query,search]=useState(""),[filter,choose]=useState<Filter>("all"),[limit,show]=useState(size);
  const [invoice,setInvoice]=useState<Order|null>(null);
  const results=useMemo(()=>searchOrders(orders,query),[query,orders]);
  const filtered=filter==="all"?results:results.filter(o=>o.status===filter);
- function print(order:Order){
-  flushSync(()=>setInvoice(order));
-  window.addEventListener("afterprint",()=>setInvoice(null),{once:true});
-  window.print();
- }
  return <section className="order-list" aria-label="إدارة الطلبات">
   <div className="order-tools">
    <div className="order-search">
@@ -150,12 +157,12 @@ export function Orders({orders,photos,store,template,change}:{orders:Order[];tem
    </div>
    {filtered.slice(0,limit).map(o=>{
     const items=o.items.map(item=>item.photo?item:{...item,photo:photos?.[item.id.split("~")[0]]});
-    return <OrderRow template={template} key={o.id} order={{...o,items}} change={change} print={print}/>;
+    return <OrderRow template={template} key={o.id} order={{...o,items}} change={change} print={setInvoice}/>;
    })}
   </div>:<div className="empty" role="status"><Package className="stamp"/>
    {orders.length?<><h3>لا توجد طلبات مطابقة</h3><button className="text-button" onClick={()=>{choose("all");search("");show(size)}}>مسح البحث والفلاتر</button></>:<><h3>لا توجد طلبات حتى الآن</h3><p>أول طلب هيوصل هنا بمجرد تسجيله في المتجر.</p></>}
   </div>}
   {filtered.length>limit&&<button className="secondary older" onClick={()=>show(limit+size)}>طلبات أقدم</button>}
-  {invoice&&createPortal(<Invoice order={invoice} store={store}/>,document.body)}
+  {invoice&&<Invoice order={invoice} store={store} logo={logo} close={()=>setInvoice(null)}/>}
  </section>
 }

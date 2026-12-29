@@ -1,5 +1,6 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
+import {checkDigit,codeIndex,codeProblem,fillCodes,validGTIN} from "../lib/product-codes.ts";
 import {mockAuth} from "./mock-auth.mjs";
 import {createHmac} from "node:crypto";
 import {initial,categoryRows} from "./fixtures.mjs";
@@ -320,7 +321,23 @@ const variants=combinations(options).map((values,i)=>({id:crypto.randomUUID(),va
 assert.equal(variants.length,4);
 assert.equal(variantSum(variants),6);
 assert.equal(combinations([{name:"x",values:Array(101).fill("large")}]),null);
-const detail={sku:"SKU-2",cost:60,threshold:2,barcode:"0004321",slug:"blush",gallery:["/images/chic-1.webp"],variants,options};
+const sampleCodes=initial.products.slice(0,2);
+const reservedCodes=codeIndex(sampleCodes);
+assert.equal(checkDigit("400638133393"),"1");
+for(const gtin of ["4006381333931","036000291452","96385074","10012345000017"])assert.ok(validGTIN(gtin),gtin);
+for(const bad of ["0004321","invalid","4006381333932"])assert.equal(validGTIN(bad),false);
+const generated=fillCodes({...sampleCodes[0],category:1,details:{variants:variants.map(({sku,...v})=>v)}},[{id:1,name:"شنط"}],reservedCodes);
+assert.match(generated.sku,/^MS-BAG-\d{4}$/);
+assert.equal(generated.variants[0].sku,generated.sku+"-01");
+const assigned=[generated,...generated.variants];
+assert.ok(assigned.every(v=>/^200\d{10}$/.test(v.barcode)&&validGTIN(v.barcode)));
+assert.equal(codeProblem(assigned,reservedCodes),"");
+assert.ok(codeProblem([generated,generated.variants[0],{barcode:generated.variants[0].barcode}],reservedCodes));
+assert.ok(codeProblem([{barcode:"036000291452"},{barcode:"0036000291452"}],reservedCodes));
+assert.ok(codeProblem([generated,{sku:generated.sku.toLowerCase()}],reservedCodes));
+assert.deepEqual(fillCodes({...sampleCodes[0],details:generated},[],reservedCodes),generated);
+variants.forEach((v,i)=>{v.barcode=generated.variants[i].barcode});
+const detail={sku:"SKU-2",cost:60,threshold:2,barcode:"4006381333931",slug:"blush",gallery:["/images/chic-1.webp"],variants,options};
 const draft={...variant,id:"product-test",details:detail,shown:true,old:0};
 assert.ok(productProblem({...draft,id:"duplicate"},[draft]));
 assert.equal(stockOf(draft,3),"available");
@@ -330,14 +347,24 @@ const write={type:"saveProduct",create:true,value:draft,quantity:null};
 assert.equal((await admin.POST(make({...write,revision:1}))).status,403);
 assert.equal((await modify({...write,value:{...draft,details:{video:"bad"}}})).status,400);
 assert.equal((await modify(write,1)).status,409);
+for(const barcode of ["4006381333932",variants[1].barcode]){
+ assert.equal((await modify({...write,value:{...draft,details:{...detail,barcode}}})).status,400);
+}
 assert.equal((await modify(write)).status,200);
 const manager=await (await admin.GET(make(undefined,true))).json();
 assert.equal(manager.inventory[draft.id],6);
+const savedDetails=manager.store.products.find(p=>p.id===draft.id).details;
+assert.equal(savedDetails.variants[0].barcode,variants[0].barcode);
+for(const duplicate of [{barcode:detail.barcode},{barcode:variants[0].barcode},{sku:variants[1].sku}]){
+ const value={...draft,id:"another-product",details:duplicate};
+ assert.equal((await modify({...write,value})).status,400);
+}
 assert.equal(manager.store.products.find(p=>p.id===draft.id).details.cost,60);
 const publicItem=(await currentShop()).products.find(p=>p.id===draft.id);
 for(const k of ["cost","barcode","sku","threshold"])assert.equal(publicItem.details[k],undefined);
 assert.equal(publicItem.details.variants[0].soldOut,true);
 assert.equal(publicItem.details.variants[1].quantity,undefined);
+for(const v of publicItem.details.variants)for(const k of ["sku","barcode"])assert.equal(v[k],undefined);
 process.env.VERCEL="1";
 const buy=async(i,price,count=1)=>{
  const now=await currentShop();
@@ -358,6 +385,8 @@ assert.equal((await act("hide")).status,200);
 assert.equal((await currentShop()).products.some(p=>p.id===draft.id),false);
 assert.equal((await act("show")).status,200);
 assert.equal((await act("archive")).status,200);
+assert.equal((await modify({...write,value:{...draft,id:"new-after-archive",details:{barcode:variants[0].barcode}}})).status,400);
+assert.equal(productProblem({...draft,id:"shared-slug",details:{slug:detail.slug}},[{...draft,details:{...detail,archived:true}}]),"");
 assert.equal((await db.store()).products.some(p=>p.id===draft.id),false);
 assert.equal((await db.store(undefined,true)).orderPhotos[draft.id],draft.photo);
 assert.equal((await currentShop()).orderPhotos,undefined);

@@ -1,5 +1,6 @@
 import {z} from "zod";
-import {combinations,slugOf,skuOf,variantSum} from "./products.ts";
+import {codeIndex,codeProblem} from "./product-codes.ts";
+import {combinations,slugOf,variantSum} from "./products.ts";
 import type {Product} from "./catalog";
 
 const text=(n:number)=>z.string().trim().max(n);
@@ -10,7 +11,7 @@ const quantity=z.number().int().min(0).max(9999999);
 const measure=z.number().nonnegative().max(1000000);
 const option=z.object({name:text(32).min(1),values:z.array(text(48).min(1)).min(1).max(100)});
 const variant=z.object({id:z.string().uuid(),values:z.array(text(48)).min(1).max(3),
- price:price.optional(),sku:text(64).optional(),quantity:quantity.optional()});
+ price:price.optional(),sku:text(64).optional(),barcode:text(64).optional(),quantity:quantity.optional()});
 const details=z.object({
  slug:text(120).regex(/^[\p{L}\p{N}_-]*$/u).optional(),short:text(280).optional(),
  subcategory:text(80).optional(),brand:text(80).optional(),tags:z.array(text(50)).max(40).optional(),
@@ -37,9 +38,6 @@ export function productProblem(value:Product,others:Product[]){
   opts.some(o=>new Set(o.values).size!==o.values.length))return "يرجى مراجعة الخيارات والتركيبات والتأكد من عدم تكرارها.";
  if((variantSum(variants)??0)>9999999)return "مجموع الكميات أكبر من الحد المسموح.";
  const rest=others.filter(p=>p.id!==value.id);
- if(rest.some(p=>slugOf(p).toLowerCase()===slugOf(value).toLowerCase()))return "رابط المنتج مستخدم بالفعل.";
- const codes=(p:Product)=>[skuOf(p),...(p.details?.variants??[]).map(v=>v.sku||"")].filter(Boolean).map(s=>s.toLowerCase());
- const current=codes(value),existing=new Set(rest.flatMap(codes));
- if(new Set(current).size!==current.length||current.some(s=>existing.has(s)))return "رمز SKU مكرر في منتج أو متغير آخر.";
- return "";
+ if(rest.some(p=>!p.details?.archived&&slugOf(p).toLowerCase()===slugOf(value).toLowerCase()))return "رابط المنتج مستخدم بالفعل.";
+ return codeProblem([{sku:d.sku||value.id,barcode:d.barcode},...variants],codeIndex(rest));
 }
