@@ -3,6 +3,8 @@
 .admin-title.pair{margin:7px 0}
 .admin-title h2{font-size:clamp(1.35rem,2vw,1.7rem)}
 .admin-title .icon{width:36px;height:36px;border:1px solid var(--border);color:var(--wine)}
+.admin-title .icon[aria-busy="true"] svg{animation:admin-refresh .75s linear infinite}
+@keyframes admin-refresh{to{transform:rotate(1turn)}}
 .tabs,.tabs button,.file{display:flex;align-items:center;justify-content:center}
 .tabs{gap:6px;background:#fbf3f4;border-radius:14px;padding:5px;margin:11px 0 13px}
 .tabs button{gap:9px;flex:1;border-radius:10px;padding:9px 3px;font-weight:600}

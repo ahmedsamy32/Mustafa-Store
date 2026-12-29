@@ -70,7 +70,9 @@ function Login({mode,onLogin}:{mode:LoginMode;onLogin:()=>Promise<void>}){
 export default function Admin(){
  const {name,logo,apply}=useStoreAppearance();
  const [mode,setMode]=useState<LoginMode|null>(null);
- const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[busy,wait]=useState(false);
+ const [store,load]=useState<Store|null>(null),[orders,list]=useState<Order[]>([]),[error,fail]=useState(""),[working,wait]=useState(false);
+ const [refreshing,setRefreshing]=useState(false);
+ const busy=working||refreshing;
  const [tab,choose]=useState(0),[saved,notify]=useState("");
  const [edited,setEdited]=useState(false);
  function discardSettings(){
@@ -89,7 +91,7 @@ export default function Admin(){
  }
  async function reload(){
   polling.current?.abort();
-  fail("");wait(true);notify("");
+  fail("");setRefreshing(true);notify("");
   try{
    const r=await request("admin?offset=0");
    const snapshot=await readOrders(r.orders);
@@ -97,7 +99,7 @@ export default function Admin(){
    lastRefresh.current=Date.now();setRefreshFailed(false);
   }catch(e){
    if(!expired(e))fail((e as Error).message);
-  }finally{wait(false)}
+  }finally{setRefreshing(false)}
  }
  const watchOrders=!!store&&tab===0&&!busy;
  useEffect(()=>{
@@ -154,7 +156,7 @@ export default function Admin(){
  const {settings:s}=store;
  return <div className="admin">
  <div className="admin-head pair"><a href="/"><Brand name={name} logo={logo}/></a><div className="owner-actions"><a className="text-button" href="/">عرض المتجر</a>{mode==="supabase"&&<button className="text-button" disabled={busy} onClick={logout}>تسجيل الخروج</button>}</div></div>
- <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" onClick={()=>{if(discardSettings())reload()}} disabled={busy}><RefreshCw size={20}/></button></div>
+ <div className="pair admin-title"><h2>لوحة الإدارة</h2><button className="icon" aria-label="تحديث البيانات" aria-busy={refreshing} onClick={()=>{if(discardSettings())reload()}} disabled={busy}><RefreshCw size={20}/></button></div>
  <Overview store={store} inventory={inventory} busy={busy} orders={orders} onSave={(next,revision)=>{
   setInventory(next);load({...store,revision});fail("");notify("تم حفظ كميات المخزون.");
  }}/>
