@@ -1,15 +1,13 @@
-import {throttle} from "@/lib/request-limits";
 import {readJson} from "@/lib/request-body";
-import {withDatabase} from "@/lib/backend";
 import {z} from "zod";
-import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
+import {db,json,invalid,error,getStore} from "@/lib/backend";
 import {delivery,governorates,hasRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
-import {customerFor,pendingPayment,paymentResponse} from "@/lib/customer-session";
+import {withCustomer,pendingPayment,paymentResponse} from "@/lib/customer-session";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
 const input=z.object({
- accountPhone:z.string().regex(mobile).optional(),
+ accountId:z.string().uuid().optional(),
  id:z.string().uuid(),revision:z.number().int().nonnegative(),
  customer:z.object({
   name:z.string().trim().min(2).max(90),phone:z.string().transform(phone).refine(n=>mobile.test(n)),
@@ -20,35 +18,28 @@ const input=z.object({
  total:z.number().int().positive().max(1000000),
  items:z.array(z.object({id:z.string().regex(/^[\w-]{2,50}(?:~[a-f0-9-]{36})?$/),count:z.number().int().min(1).max(20),price:z.number().int().positive()})).min(1).max(60)
 });
-async function handleGET(req:Request){
- const limited=throttle(req,"tracking");
- if(limited)return limited;
- const customer=await customerFor(req);
- if(!customer?.id)return error("يرجى تسجيل الدخول لمتابعة طلباتك ومشاهدة الطلبات السابقة",401);
+export const GET=withCustomer("tracking",async(req,session)=>{
+ if(!session)return error("يرجى تسجيل الدخول لمتابعة طلباتك ومشاهدة الطلبات السابقة",401);
  const id=new URL(req.url).searchParams.get("id");
- if(id!==null&&!z.string().uuid().safeParse(id).success)return invalid();
- if(id===null)return json({latest:await db.latestOrderId(customer.id),accountPhone:customer.phone});
- const order=await db.customerStatus(customer.id,id);
+ if(!id||!z.string().uuid().safeParse(id).success)return invalid();
+ const order=await db.customerStatus(session.customer.id,id);
  if(!order)return error("الطلب غير موجود.",404);
  const {items,...summary}=order;
- if(order.method==="card"&&order.payment==="paid"&&pendingPayment(req,order.id)){
+ if(order.method==="card"&&order.payment==="paid"&&pendingPayment(req,session.sid,order.id)){
   return paymentResponse(json({...summary,paidCart:items.map(({id,count})=>({id,count}))}));
  }
  return json(summary);
-}
-async function handlePOST(req:Request){
- if(!safe(req))return error("طلب غير مسموح.",403);
- const limited=throttle(req,"checkout");
- if(limited)return limited;
- // Require a live customer session before reading the catalog or contacting a payment provider.
- const account=await customerFor(req);
- if(!account?.id)return error("سجّلي الدخول لإتمام الطلب. سلتكِ محفوظة.",401);
+});
+
+export const POST=withCustomer("checkout",async(req,session)=>{
+ if(!session)return error("سجّلي الدخول لإتمام الطلب. سلتكِ محفوظة.",401);
+ const account=session.customer;
  const body=await readJson(req,35000);
  if(body instanceof Response)return body;
  const result=input.safeParse(body.data);
  if(!result.success)return error("راجعي الاسم ورقم الموبايل المصري والعنوان والكميات.");
- // The phone snapshot only detects account switches. Ownership comes from the session.
- if(account.phone!==result.data.accountPhone)
+ // The client ID only detects tab/account switches. Ownership always comes from Auth.
+ if(account.id!==result.data.accountId)
   return error("تغيّر الحساب. حدّثي الصفحة وراجعي بيانات التوصيل قبل إتمام الطلب.",409);
  const {id,customer,method,items,total,reference,revision}=result.data;
  const snapshot=db.readSettings();
@@ -89,12 +80,8 @@ async function handlePOST(req:Request){
   try{
    const {gateway,url}=await startPayment(order);
    const saved=await db.insert({...order,gateway_order:gateway});
-   return paymentResponse(json({...saved,url}),req,saved.id);
+   return paymentResponse(json({...saved,url}),session.sid,saved.id);
   }catch{return error("تعذّر بدء الدفع بالبطاقة. حاولي لاحقًا أو اختاري الدفع عند الاستلام.",502)}
  }
  return json(await db.insert(order));
-}
-
-export const GET=withDatabase(handleGET);
-
-export const POST=withDatabase(handlePOST);
+});

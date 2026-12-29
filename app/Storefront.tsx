@@ -1,9 +1,9 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {clearLegacyCustomerData,OrderTracking,useLatestOrder,useWishlist,WishlistLogin} from "./customer-store";
+import {clearLegacyCustomerData,consumeReceipt,useWishlist,WishlistLogin} from "./customer-store";
 import {CustomerAccount,useCustomer} from "./CustomerAccount";
-import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,MessageCircle,Plus,X} from "lucide-react";
-import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,type Product,type Store} from "@/lib/catalog";
+import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,MessageCircle,Plus,X} from "lucide-react";
+import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,request,type Product,type Store} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
@@ -12,7 +12,7 @@ import {HeroBanner} from "./HeroBanner";
 import {setIcons,subscribeAppearance} from "./StoreAppearance";
 
 export type View="home"|"all"|"new"|"sale"|"account";
-type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|"help"|"";
+type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"help"|"";
 const navigation:[View,string][]=[["home","الرئيسية"],["all","كل المنتجات"],["new","وصل حديثًا"],["sale","العروض"]];
 const viewPath=(v:View)=>v==="account"?"/account":v==="home"?"/":v==="all"?"/products":"/products?view="+v;
 const titleOf=(v:View)=>v==="account"?"حسابي":navigation.find(n=>n[0]===v)?.[1]||"";
@@ -35,23 +35,18 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
  const [cart,setCart]=useState<Cart>({});
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
- const {customer,change,restoring,unavailable,reload}=useCustomer();
+ const {customer,change,restoring,unavailable,reload,logout,logoutFailed}=useCustomer();
  const [resumeCheckout,resume]=useState(false);
  const expire=useCallback(()=>change(null),[change]);
- const wishlist=useWishlist(customer?.phone,expire);
+ const wishlist=useWishlist(customer?.id,expire);
+ const activeAccount=useRef(customer?.id);
+ activeAccount.current=customer?.id;
  const [purchase,remember]=useState<(Receipt&{owner:string})|null>(null);
- const receipt=customer&&purchase?.owner===customer.phone?purchase:null;
- const last=useLatestOrder(customer?.phone,receipt?.id,expire);
- const [tracking,selectOrder]=useState<{owner:string;id:string}|null>(null);
- const trackingId=customer&&tracking?.owner===customer.phone?tracking.id:null;
- function showTracking(id:string){
-  if(!customer)return;
-  selectOrder({owner:customer.phone,id});open("status");
- }
+ const receipt=customer&&purchase?.owner===customer.id?purchase:null;
  useEffect(()=>{
-  remember(null);selectOrder(null);
-  open(current=>current==="status"||current==="success"?"":current);
- },[customer?.phone]);
+  remember(null);
+  open(current=>current==="success"?"":current);
+ },[customer?.id]);
  const [sort,sortBy]=useState("default"),[query,search]=useState("");
  const [detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
  const menu=useRef<HTMLDivElement>(null);
@@ -132,14 +127,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   document.title=view==="home"?s.name+" | متجر الإكسسوارات":heading+" | "+s.name;
  },[view,heading,s.name,productId]);
  useEffect(()=>{
-  if(restoring)return;
-  const url=new URL(location.href);
-  const id=url.searchParams.get("receipt");
-  if(id===null)return;
-  url.searchParams.delete("receipt");
-  history.replaceState(history.state,"",url.pathname+url.search+url.hash);
-  if(customer&&/^[a-f0-9-]{36}$/i.test(id))showTracking(id);
- },[restoring,customer]);
+  if(restoring||(view==="account"&&customer))return;
+  // Older payment links returned to the storefront. Only /account can fetch order details.
+  const id=consumeReceipt();
+  if(customer&&id)location.replace("/account?receipt="+encodeURIComponent(id));
+ },[restoring,customer,view]);
  function setQty(id:string,n:number){const copy={...cart};if(n<=0)delete copy[id];else copy[id]=Math.min(n,20);updateCart(copy)}
  function add(p:Product,n=1){if(p.details?.variants?.length||p.details?.soldOut)return detailOf(p);setQty(p.id,(cart[p.id]||0)+n);open("bag")}
  function toggle(id:string){
@@ -210,7 +202,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const bagButton=<button className="icon bag-btn" aria-label={"سلة التسوق، "+count} onClick={()=>open("bag")}><ShoppingBag/><span className="badge">{count}</span></button>;
  const searchButton=<button className="icon" aria-label="بحث" onClick={()=>{search("");open("search")}}><Search/></button>;
  const empty=(label:string)=><div className="empty"><p>{label}</p><button className="primary" onClick={()=>go("all")}>تسوّقي الآن</button></div>;
- const head:Record<Panel,string>={"":"","menu":"القائمة",search:"البحث",likes:"المفضلة",detail:"تفاصيل المنتج",bag:"سلة التسوق",checkout:"إتمام الطلب",success:"تفاصيل الطلب",status:"متابعة الطلب",help:"الشحن والدفع"};
+ const head:Record<Panel,string>={"":"","menu":"القائمة",search:"البحث",likes:"المفضلة",detail:"تفاصيل المنتج",bag:"سلة التسوق",checkout:"إتمام الطلب",success:"تفاصيل الطلب",help:"الشحن والدفع"};
  const saved=products.filter(p=>p.shown&&wishlist.ids.includes(p.id));
  const matches=products.filter(p=>found(p,query)).slice(0,6);
  return <>
@@ -221,7 +213,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="tools">{bagButton}<button className="icon" aria-label="المفضلة" onClick={()=>open("likes")}><Heart/>{saved.length>0&&<span className="badge">{saved.length}</span>}</button>
  <a href="/account" aria-current={view==="account"?"page":undefined} className={"icon customer-entry"+(customer?" signed-in":"")} aria-label={customer?"حسابي":"تسجيل دخول العميل"} title={customer?"حسابي":"تسجيل الدخول أو إنشاء حساب"}><UserRound/></a>{searchButton}</div>
  </div></header>
- {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. يمكنكِ تصفّح المنتجات ومتابعة طلباتك السابقة.</div>}
+ {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. يمكنكِ تصفّح المنتجات.</div>}
  <main>
  {view==="home"&&<HeroBanner slides={s.heroSlides}/>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
@@ -231,7 +223,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
    {cover(c)}<strong>{c.name}</strong>
   </a>)}</div>
 </section>}
- {view==="account"?<CustomerAccount key={receipt?.id} customer={customer} onChange={change}
+ {view==="account"?<CustomerAccount key={receipt?.id??customer?.id} customer={customer} onChange={change} logout={logout} logoutFailed={logoutFailed} paid={paid} expire={expire}
   restoring={restoring} unavailable={unavailable} reload={reload} checkout={resumeCheckout&&count>0}
   cartCount={count} savedCount={saved.length} showBag={()=>open("bag")} showSaved={()=>open("likes")}/>:
  single?<section className="wrap collection single-product">
@@ -269,13 +261,12 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="wrap foot">
  <Brand name={s.name} logo={s.logo}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
- {last&&<button onClick={()=>showTracking(last)}><Package size={20}/>متابعة آخر طلب</button>}
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
  {customer&&wishlist.error&&panel!=="likes"&&<button className="wishlist-warning" role="alert" onClick={wishlist.reload}>{wishlist.error} إعادة المحاولة</button>}
- {panel&&(panel!=="status"||trackingId)&&(panel!=="success"||receipt)&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
- {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}{last&&<button onClick={()=>showTracking(last)}>متابعة آخر طلب</button>}</div>}
+ {panel&&(panel!=="success"||receipt)&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"?"center":""}>
+ {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}</div>}
  {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
  {panel==="likes"&&<div className="pad">
   {restoring||wishlist.loading?<p role="status">جارٍ التحميل…</p>:!customer?<WishlistLogin/>:
@@ -293,10 +284,9 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   <p className="customer-note">انتهت الجلسة. سجّلي الدخول لإتمام الطلب بنفس السلة.</p>
   <a className="primary wide" href="/account?checkout=1">تسجيل الدخول</a>
  </div>}
- {panel==="checkout"&&customer&&<Checkout key={customer.phone} profile={customer} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember({...r,owner:customer.phone});updateCart({});open("success")}}/>}
+ {panel==="checkout"&&customer&&<Checkout key={customer.id} profile={customer} isCurrent={()=>activeAccount.current===customer.id} expire={expire} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember({...r,owner:customer.id});updateCart({});open("success")}}/>}
  {panel==="success"&&receipt&&<div className="pad receipt"><Check className="stamp"/><h2>تم تسجيل طلبكِ</h2><p>{receipt.method==="cod"?"هنتواصل معاكِ لتأكيد العنوان قبل الشحن.":"هنراجع التحويل ونتواصل معاكِ لتأكيد الطلب."}</p>
- <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><button className="primary wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
- {panel==="status"&&trackingId&&<OrderTracking key={trackingId} id={trackingId} expire={expire} paid={paid}/>}
+ <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><a className="primary wide" href="/account">عرض طلباتي</a><button className="text-button wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
  {panel==="help"&&<div className="pad help"><h3>مصاريف الشحن</h3><p>{hasRegions(s)?"تظهر تكلفة الشحن حسب المحافظة عند إتمام الطلب.":s.shipping?money(s.shipping)+" لكل طلب.":"الشحن مجاني."} {s.freeShippingFrom!=null&&"الشحن مجاني للمنتجات بقيمة "+money(s.freeShippingFrom)+" أو أكثر. "} {!!s.codFee&&"رسوم الدفع عند الاستلام "+money(s.codFee)+"."} هنأكد تفاصيل التوصيل معاكِ على رقم الموبايل المسجّل في الطلب.</p><h3>الدفع</h3><p>الدفع عند الاستلام متاح.{(s.cash||s.instapay)&&" التحويلات بتتراجع قبل تأكيد الطلب."}{s.cards&&shop.cardReady&&" ممكن كمان تدفعي بالبطاقة عن طريق Paymob."}</p></div>}
  </Modal>}
  </>

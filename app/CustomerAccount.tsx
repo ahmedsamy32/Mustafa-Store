@@ -1,8 +1,9 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
-import {OrderProduct} from "./ui";
-import {ChevronDown,Eye,EyeOff,Heart,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
-import {digits,methods,mobile,money,payments,phone,request,states,type CustomerOrder,type CustomerProfile} from "@/lib/catalog";
+import {Modal,OrderProduct} from "./ui";
+import {consumeReceipt,OrderTracking} from "./customer-store";
+import {ChevronDown,Clock3,Eye,EyeOff,Heart,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
+import {cleanMobile,digits,methods,mobile,money,numberOf,payments,request,states,type CustomerOrder,type CustomerProfile} from "@/lib/catalog";
 import "./customer.css";
 
 type Profile=CustomerProfile|null;
@@ -10,52 +11,79 @@ type Profile=CustomerProfile|null;
 export function useCustomer(){
  const [customer,setCustomer]=useState<Profile>(null);
  const [restoring,loading]=useState(true),[unavailable,fail]=useState(false);
- const [attempt,retry]=useState(0);
- const version=useRef(0);
+ const [logoutFailed,setLogoutFailed]=useState(false);
  const [expires,setExpires]=useState(0);
+ const channel=useRef<BroadcastChannel|null>(null);
+ const version=useRef(0);
+ const blocked=useRef(false);
+
+ const apply=useCallback((next:Profile,remaining?:number)=>{
+  const valid=next?.id&&(remaining===undefined||remaining>0)?next:null;
+  setCustomer(valid);loading(false);fail(false);setLogoutFailed(false);
+  setExpires(valid&&remaining&&remaining>0?Date.now()+remaining:0);
+ },[]);
+ const change=useCallback((next:Profile,remaining?:number)=>{
+  version.current++;
+  apply(next,remaining);
+  if(next){
+   blocked.current=false;
+   // Never send customer details or access tokens between tabs.
+   channel.current?.postMessage("session");
+  }
+ },[apply]);
+ const restore=useCallback(async()=>{
+  if(document.hidden||blocked.current)return;
+  const current=++version.current;
+  try{
+   const result=await request("customer");
+   if(current===version.current)apply(result.customer,result.remaining);
+  }catch{
+   if(current===version.current){apply(null);fail(true)}
+  }
+ },[apply]);
+ const logout=useCallback(async()=>{
+  // Hide private state before the network request. Ignore stale session reads in every tab.
+  const current=++version.current;
+  blocked.current=true;
+  apply(null);loading(true);
+  channel.current?.postMessage("logout");
+  try{
+   await request("customer",{action:"logout"});
+   if(current!==version.current)return;
+   blocked.current=false;loading(false);
+   channel.current?.postMessage("session");
+  }catch{
+   if(current===version.current){loading(false);setLogoutFailed(true)}
+  }
+ },[apply]);
  useEffect(()=>{
   if(!expires)return;
+  // The server supplies the cookie lifetime. It also checks the active Supabase session.
   const timer=window.setTimeout(()=>{
-   version.current++;
-   setCustomer(null);setExpires(0);
-  },Math.max(0,expires-Date.now()));
+   apply(null);loading(true);
+   void restore();
+  },Math.min(2147483647,Math.max(0,expires-Date.now())));
   return ()=>window.clearTimeout(timer);
- },[expires]);
- const channel=useRef<BroadcastChannel|null>(null);
- const change=useCallback((next:Profile)=>{
-  version.current++;
-  setCustomer(next);loading(false);fail(false);
-  setExpires(next?Date.now()+7*24*60*60*1000:0);
-  // Only signal a session change. Never send customer details between tabs.
-  channel.current?.postMessage("session");
- },[]);
+ },[expires,restore,apply]);
  useEffect(()=>{
-  async function restore(){
-   if(document.hidden)return;
-   const current=++version.current;
-   try{
-    const result=await request("customer");
-    if(current===version.current){
-     setCustomer(result.customer);
-     setExpires(result.customer&&Number.isFinite(result.remaining)?Date.now()+result.remaining:0);
-     fail(false);
-    }
-   }catch{
-    if(current===version.current){setCustomer(null);setExpires(0);fail(true)}
-   }finally{
-    if(current===version.current)loading(false);
-   }
-  }
   function invalidate(){
    version.current++;
-   setCustomer(null);setExpires(0);loading(true);
+   apply(null);loading(true);
   }
   if(typeof BroadcastChannel!=="undefined"){
    channel.current=new BroadcastChannel("mustafa-session");
-   channel.current.onmessage=()=>{invalidate();restore()};
+   channel.current.onmessage=({data})=>{
+    if(data!=="logout"&&data!=="session")return;
+    invalidate();
+    blocked.current=data==="logout";
+    if(blocked.current)loading(false);
+    else void restore();
+   };
   }
-  restore();
-  const onShow=(e:PageTransitionEvent)=>{if(e.persisted)restore()};
+  void restore();
+  const onShow=(e:PageTransitionEvent)=>{
+   if(e.persisted){blocked.current=false;void restore()}
+  };
   window.addEventListener("pagehide",invalidate);
   window.addEventListener("pageshow",onShow);
   document.addEventListener("visibilitychange",restore);
@@ -66,30 +94,41 @@ export function useCustomer(){
    window.removeEventListener("pageshow",onShow);
    document.removeEventListener("visibilitychange",restore);
   };
- },[attempt]);
- return {customer,change,restoring,unavailable,reload:()=>{loading(true);retry(n=>n+1)}};
+ },[apply,restore]);
+ return {customer,change,restoring,unavailable,logout,logoutFailed,reload:()=>{loading(true);void restore()}};
 }
 
-function MyOrders({profile,onChange}:{profile:CustomerProfile;onChange:(value:Profile)=>void}){
+type TrackingProps={expire:()=>void;paid:(items:{id:string;count:number}[])=>void};
+function MyOrders({profile,expire,paid}:TrackingProps&{profile:CustomerProfile}){
+ const [tracking,track]=useState<string|null>(null);
+ useEffect(()=>{
+  const id=consumeReceipt();
+  if(id)track(id);
+ },[]);
  const [orders,setOrders]=useState<CustomerOrder[]|null>(null);
  const [failed,fail]=useState(false);
  const [attempt,retry]=useState(0);
- const change=useRef(onChange);
- change.current=onChange;
  useEffect(()=>{
   let current=true;
   fail(false);
   request("customer?orders=1").then(result=>{
    if(!current)return;
-   if(result.customer?.phone!==profile.phone)return change.current(result.customer);
+   if(result.customer?.id!==profile.id)return expire();
    setOrders(result.orders);
-  }).catch(()=>{if(current)fail(true)});
+  }).catch(err=>{
+   if(!current)return;
+   if(err.status===401)expire();
+   else fail(true);
+  });
   return ()=>{current=false};
- },[profile.phone,attempt]);
+ },[profile.id,attempt,expire]);
  return <section className="customer-orders" aria-label="طلباتي">
   <div className="orders-heading">
    <h2><Package size={22}/>طلباتي</h2>
-   <button onClick={()=>{setOrders(null);retry(n=>n+1)}} disabled={!orders&&!failed}><RefreshCw size={16}/>تحديث</button>
+   <div className="order-shortcuts">
+    {!!orders?.length&&<button onClick={()=>track(orders[0].id)}><Clock3 size={16}/>متابعة آخر طلب</button>}
+    <button onClick={()=>{setOrders(null);retry(n=>n+1)}} disabled={!orders&&!failed}><RefreshCw size={16}/>تحديث</button>
+   </div>
   </div>
   {failed?<p className="error" role="alert">تعذّر تحميل الطلبات. اضغطي على «تحديث» للمحاولة مرة أخرى.</p>:
    !orders?<p role="status">جارٍ تحميل الطلبات…</p>:
@@ -98,10 +137,10 @@ function MyOrders({profile,onChange}:{profile:CustomerProfile;onChange:(value:Pr
     <p>هنا هتلاقي تفاصيل كل طلب جديد وحالة الشحن والدفع.</p>
     <a href="/products" className="primary">تسوّقي الآن</a>
    </div>:
-   <>{orders.length===20&&<small>آخر 20 طلبًا</small>}{orders.map((order,i)=>
-    <details className="customer-order" key={order.order_number||i}>
+   <>{orders.length===20&&<small>آخر 20 طلبًا</small>}{orders.map(order=>
+    <details className="customer-order" key={order.id}>
      <summary>
-      <span><strong dir="ltr">{order.order_number||"—"}</strong><time>{new Date(order.created).toLocaleDateString("ar-EG-u-nu-latn",{timeZone:"Africa/Cairo"})}</time></span>
+      <span><strong dir="ltr">{numberOf(order.id,order.order_number)}</strong><time>{new Date(order.created).toLocaleDateString("ar-EG-u-nu-latn",{timeZone:"Africa/Cairo"})}</time></span>
       <span><b className={"order-status "+order.status}>{states[order.status]}</b><small>{payments[order.payment]}</small></span>
       <bdi>{money(order.total)}</bdi><ChevronDown size={18}/>
      </summary>
@@ -110,8 +149,12 @@ function MyOrders({profile,onChange}:{profile:CustomerProfile;onChange:(value:Pr
       <div>الشحن<span>{order.shipping?money(order.shipping):"مجاني"}</span></div>
       {!!order.cod_fee&&<div>رسوم الدفع عند الاستلام<span>{money(order.cod_fee)}</span></div>}
       <div>{methods[order.method]}<strong>{money(order.total)}</strong></div>
+      <button className="secondary wide track-order" onClick={()=>track(order.id)}><Clock3 size={18}/>متابعة الطلب</button>
      </div>
     </details>)}</>}
+  {tracking&&<Modal title="متابعة الطلب" size="center" close={()=>{track(null);retry(n=>n+1)}}>
+   <OrderTracking key={tracking} id={tracking} expire={expire} paid={paid}/>
+  </Modal>}
  </section>;
 }
 
@@ -130,12 +173,13 @@ function Password({confirm=false,register}:{confirm?:boolean;register:boolean}){
  </div>;
 }
 
-type AccountProps={
- customer:Profile;onChange:(next:Profile)=>void;restoring:boolean;unavailable:boolean;reload:()=>void;
+type AccountProps=TrackingProps&{
+ customer:Profile;onChange:(next:Profile,remaining?:number)=>void;restoring:boolean;unavailable:boolean;reload:()=>void;
+ logout:()=>void;logoutFailed:boolean;
  checkout:boolean;cartCount:number;savedCount:number;showBag:()=>void;showSaved:()=>void;
 };
 
-export function CustomerAccount({customer,onChange,restoring,unavailable,reload,checkout,cartCount,savedCount,showBag,showSaved}:AccountProps){
+export function CustomerAccount({customer,onChange,restoring,unavailable,reload,checkout,cartCount,savedCount,showBag,showSaved,logout,logoutFailed,paid,expire}:AccountProps){
  const [register,setRegister]=useState(false);
  const [busy,wait]=useState(false),[error,fail]=useState("");
  const [number,setNumber]=useState("");
@@ -145,7 +189,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
   const data=new FormData(e.currentTarget);
   const password=String(data.get("password")??"");
   const confirmation=String(data.get("confirmation")??"");
-  const normalized=phone(number);
+  const normalized=cleanMobile(number);
   if(!mobile.test(normalized))return fail("أدخلي رقم موبايل مصري صحيح من 11 رقمًا.");
   if(register&&password!==confirmation)return fail("كلمتا المرور غير متطابقتين.");
   await send(register?{action:"register",name:String(data.get("name")??"").trim(),phone:normalized,password,confirmation}:
@@ -155,8 +199,8 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
   wait(true);fail("");
   try{
    const result=await request("customer",payload);
-   if(payload.action!=="logout"&&!result.customer)throw new Error("تعذّر تأكيد تسجيل الدخول.");
-   onChange(result.customer);
+   if(!result.customer?.id)throw new Error("تعذّر تأكيد تسجيل الدخول.");
+   onChange(result.customer,result.remaining);
    setNumber("");setRegister(false);
   }catch(err){fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.":(err as Error).message)}
   finally{wait(false)}
@@ -165,6 +209,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
  return <section className="wrap account-page">
   <div className="crumbs"><a href="/">الرئيسية</a> / حسابي</div>
   {restoring?<p role="status" className="account-loading">جارٍ تحميل حسابكِ…</p>:
+   logoutFailed?<div className="error" role="alert">تعذّر تأكيد تسجيل الخروج. <button className="text-button" onClick={logout}>إعادة المحاولة</button></div>:
    unavailable?<div className="error" role="alert">تعذّر التحقق من الحساب. <button className="text-button" onClick={reload}>إعادة المحاولة</button></div>:
    customer?<div className="account-dashboard">
     <section className="customer-profile">
@@ -174,10 +219,10 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
      </div>
      <button onClick={showBag}><ShoppingBag size={19}/>سلة التسوق<bdi>{cartCount}</bdi></button>
      <button onClick={showSaved}><Heart size={19}/>المفضلة<bdi>{savedCount}</bdi></button>
-     <button disabled={busy} onClick={()=>send({action:"logout"})}><LogOut size={19}/>{busy?"جارٍ الخروج…":"تسجيل الخروج"}</button>
+     <button disabled={busy} onClick={logout}><LogOut size={19}/>تسجيل الخروج</button>
      {alert}
     </section>
-    <MyOrders key={customer.phone} profile={customer} onChange={onChange}/>
+    <MyOrders key={customer.id} profile={customer} expire={expire} paid={paid}/>
    </div>:
    <div className="account-access">
     <div className="customer-panel">

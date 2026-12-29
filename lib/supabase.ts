@@ -5,7 +5,7 @@ import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSoc
 import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
-type Table="mustafa_wishlist"|"rpc/mustafa_start_session"|"mustafa_customers"|"mustafa_customer_sessions"|"rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
+type Table="mustafa_wishlist"|"mustafa_customers"|"rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
 type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,order_number,method,status,payment,total";
@@ -214,20 +214,19 @@ export function database(config:Config){
   if(saved.saved_revision!==expected+1)throw new DatabaseError(502,"UNCONFIRMED_PRODUCT");
   return true;
  }
- type CustomerRow=CustomerProfile&{id:string};
- async function customerSession(tokenHash:string){
-  const session=one(await rows<{expires_at:string;mustafa_customers:CustomerRow}>("mustafa_customer_sessions",{
-   token_hash:"eq."+tokenHash,expires_at:"gt."+new Date().toISOString(),
-   select:"expires_at,mustafa_customers(id,name,phone)"
+ // Legacy password hashes are read only for the one-time migration at login.
+ async function customerLogin(phone:string){
+  return one(await rows<CustomerProfile&{password_hash:string|null}>("mustafa_customers",{
+   phone:"eq."+phone,select:"id,name,phone,password_hash"
   }));
-  return session?.mustafa_customers?{...session.mustafa_customers,expiresAt:session.expires_at}:null;
  }
- async function startSession(tokenHash:string,account:{id:string}|(CustomerProfile&{password_hash:string})){
-  const params="id" in account?{p_customer_id:account.id}:
-   {p_phone:account.phone,p_name:account.name,p_password_hash:account.password_hash};
-  const row=one(await rows<CustomerRow>("rpc/mustafa_start_session",{},"POST",{p_token_hash:tokenHash,...params}));
-  if(!row?.id||("id" in account?row.id!==account.id:row.phone!==account.phone))throw new DatabaseError(502,"SESSION_UNCONFIRMED");
-  return row;
+ async function linkCustomer(profile:CustomerProfile,legacy:boolean){
+  const select="id,name,phone,auth_user_id";
+  const row=one(await rows<CustomerProfile&{auth_user_id:string}>("mustafa_customers",
+   legacy?{select,id:"eq."+profile.id,phone:"eq."+profile.phone}:{select},
+   legacy?"PATCH":"POST",legacy?{password_hash:null}:{...profile,password_hash:null}));
+  if(row?.id!==profile.id||row.auth_user_id!==profile.id||row.phone!==profile.phone)
+   throw new DatabaseError(502,"CUSTOMER_LINK_UNCONFIRMED");
  }
  async function wishlist(userId:string){
   const ids:string[]=[];
@@ -256,21 +255,14 @@ export function database(config:Config){
   }
   if(row?.product_id!==productId)throw new DatabaseError(502,"UNCONFIRMED_WISHLIST");
  }
- async function latestOrderId(userId:string){
-  const latest=one(await rows<{id:string}>("mustafa_orders",{customer_id:"eq."+userId,select:"id",order:"created.desc,id.desc",limit:"1"}));
-  return latest?.id??null;
- }
  async function customerStatus(userId:string,id:string){
   return one(await rows<Status&Pick<Order,"items">>("mustafa_orders",{
    customer_id:"eq."+userId,id:"eq."+id,select:statusFields+",items"
   }));
  }
  return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
-  customerStatus,latestOrderId,wishlist,setFavorite,
-  customerSession,startSession,
-  customerLogin:async(phone:string)=>one(await rows<{id:string;password_hash:string}>("mustafa_customers",{phone:"eq."+phone,select:"id,password_hash"})),
-  endSession:(hash:string)=>rows("mustafa_customer_sessions",{token_hash:"eq."+hash,select:"customer_id"},"DELETE"),
-  customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"order_number,created,total,status,payment,method,items,shipping,cod_fee",order:"created.desc,id.desc",limit:"20"}),
+  customerStatus,wishlist,setFavorite,customerLogin,linkCustomer,
+  customerOrders:(id:string)=>rows<CustomerOrder>("mustafa_orders",{customer_id:"eq."+id,select:"id,order_number,created,total,status,payment,method,items,shipping,cod_fee",order:"created.desc,id.desc",limit:"20"}),
   orders:(offset:number)=>rows<Order>("mustafa_orders",{select:orderFields,order:"created.desc,id.desc",limit:"50",offset:String(offset)}),
   status:async(id:string)=>one(await rows<Status>("mustafa_orders",{id:"eq."+id,select:statusFields})),
   payment:async(gateway:string)=>one(await rows<CardRow>("mustafa_orders",{gateway_order:"eq."+gateway,method:"eq.card",select:"id,total,payment,gateway_txn"})),
@@ -278,9 +270,8 @@ export function database(config:Config){
    const data=await store();
    await Promise.all([
     rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn,customer_id",limit:"0"}),
-    rows("mustafa_customers",{select:"id,name,phone,password_hash",limit:"0"}),
-    rows("mustafa_wishlist",{select:"id,user_id,product_id,created_at",limit:"0"}),
-    rows("mustafa_customer_sessions",{select:"token_hash,expires_at,mustafa_customers(id,name,phone)",limit:"0"})
+    rows("mustafa_customers",{select:"id,name,phone,auth_user_id,password_hash",limit:"0"}),
+    rows("mustafa_wishlist",{select:"id,user_id,product_id,created_at",limit:"0"})
    ]);
    return {products:data.products.length,categories:data.categories.length,revision:data.revision};
   }

@@ -1,6 +1,7 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
-import {createHash,createHmac} from "node:crypto";
+import {mockAuth} from "./mock-auth.mjs";
+import {createHmac} from "node:crypto";
 import {initial,categoryRows} from "./fixtures.mjs";
 
 // No live credentials or network calls in this suite.
@@ -39,12 +40,14 @@ const orders=await import("../app/api/orders/route.ts");
 const webhook=await import("../app/api/paymob/route.ts");
 const upload=await import("../app/api/upload/route.ts");
 const customer={id:crypto.randomUUID(),name:"Test",phone:"01000000000"};
-const token="b".repeat(64);
-const sessionCookie=(process.env.NODE_ENV==="production"?"__Host-mustafa-customer":"mustafa-customer-dev")+"="+token;
+const auth=mockAuth();
+const credentials={action:"login",phone:customer.phone,password:"Fixture-12345"};
+auth.add({id:customer.id,email:customer.phone+"@mustafa-store.local",password:credentials.password,
+ data:{full_name:customer.name,phone:customer.phone}});
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
  mustafa_products:initial.products.map((p,i)=>({...p,position:100-i})),
- mustafa_orders:[],mustafa_customers:[],mustafa_customer_sessions:[],mustafa_wishlist:[]
+ mustafa_orders:[],mustafa_customers:[{...customer,password_hash:null}],mustafa_wishlist:[]
 };
 const state=initial, byId=id=>tables.mustafa_orders.find(o=>o.id===id);
 let failure="";
@@ -54,10 +57,12 @@ globalThis.fetch=async(input,init)=>{
   assert.equal(init.redirect,"manual");
   const payload=JSON.parse(init.body);
   assert.equal(payload.amount,70000);
+  assert.match(payload.redirection_url,/^https:\/\/shop\.test\/account\?receipt=/);
   assert.equal(payload.currency,"EGP");
   return Response.json({client_secret:"test_session",intention_order_id:22});
  }
  assert.equal(url.origin,"https://shop.test");
+ if(url.pathname.startsWith("/auth/v1/"))return auth.handle(new Request(input,init));
  assert.equal(init.headers.apikey,"sb_secret_test");
  assert.equal(init.redirect,"manual");
  if(url.pathname==="/rest/v1/rpc/mustafa_write_catalog"){
@@ -78,10 +83,6 @@ globalThis.fetch=async(input,init)=>{
   return Response.json([{saved_revision:++cfg.revision}]);
  }
  const q=url.searchParams, table=tables[url.pathname.split("/").pop()];
- if(table===tables.mustafa_customer_sessions&&q.get("limit")!=="0"){
-  assert.equal(q.get("token_hash"),"eq."+createHash("sha256").update(token).digest("hex"));
-  return Response.json([{mustafa_customers:customer}]);
- }
  assert.ok(table);
  const payload=init.body&&JSON.parse(init.body);
  let selected=table.slice();
@@ -117,9 +118,13 @@ globalThis.fetch=async(input,init)=>{
  return Response.json(selected.map(row=>Object.fromEntries(keys.map(k=>[k,row[k]]))));
 };
 function make(body,owner=false,signature=''){
- return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(body?.accountPhone?{cookie:sessionCookie}:{}),...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
+ return new Request('https://shop.test/api/test'+signature,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Origin':'https://shop.test',...(body?.accountId?{cookie:sessionCookie}:{}),...(owner?{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':mocked.STORE_OWNER_EMAIL}:{})},body:body&&JSON.stringify(body)})
 }
-const body={id:crypto.randomUUID(),revision:1,accountPhone:customer.phone,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
+const customerEndpoint=await import("../app/api/customer/route.ts");
+const signed=await customerEndpoint.POST(make(credentials));
+assert.equal(signed.status,200);
+const sessionCookie=signed.headers.get("set-cookie").split(";")[0];
+const body={id:crypto.randomUUID(),revision:1,accountId:customer.id,customer:{name:"طلب تجريبي",phone:"٠١٠٠٠٠٠٠٠٠٠",address:"عنوان تجريبي",city:"القاهرة",note:"",email:""},method:"cod",reference:"",total:700,items:[{id:"gold-0",price:320,count:2,photo:"/images/chic-1.webp"}]};
 assert.equal((await admin.GET(make())).status,403);
 assert.equal((await admin.POST(make({type:"settings"}))).status,403);
 const dashboard=await admin.GET(make(undefined,true));

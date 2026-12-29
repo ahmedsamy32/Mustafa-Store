@@ -4,7 +4,7 @@ import {Banknote, CreditCard, Smartphone, Clipboard, Check} from "lucide-react";
 import {delivery,governorates,hasRegions,digits,methods,mobile,phone,money,request,type CustomerProfile,type Method,type Store,type Line} from "@/lib/catalog";
 import {OrderProduct,Select,Summary} from "./ui";
 export type Receipt={id:string;order_number?:string;method:Method;total:number};
-export function Checkout({store,lines,subtotal,back,done,profile}:{profile:CustomerProfile;store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
+export function Checkout({store,lines,subtotal,back,done,profile,expire,isCurrent}:{profile:CustomerProfile;expire:()=>void;isCurrent:()=>boolean;store:Store;lines:Line[];subtotal:number;back:()=>void;done:(r:Receipt)=>void}){
  const [method,pay]=useState<Method>("cod");
  const [id]=useState(()=>crypto.randomUUID());
  const [error,fail]=useState(""),[busy,wait]=useState(false),[copied,copy]=useState(false);
@@ -23,12 +23,15 @@ export function Checkout({store,lines,subtotal,back,done,profile}:{profile:Custo
   if(!mobile.test(customer.phone))return fail("أدخلي رقم موبايل مصري صحيح مكوّن من ١١ رقمًا.");
   wait(true);fail("");
   try{
-   const r=await request("orders",{id,customer,accountPhone:profile.phone,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
+   const r=await request("orders",{id,customer,accountId:profile.id,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
+   if(!isCurrent())return;
    if(r.id!==id || (method==="card"&&!r.url))throw new Error("لم يتم تأكيد تسجيل الطلب.");
    if(r.url){window.location.assign(r.url);return}
    done({id:r.id,order_number:r.order_number,total,method});
   }catch(err){
+   if(!isCurrent())return;
    if((err as {status?:number}).status===401){
+    expire();
     window.location.assign("/account?checkout=1");
     return;
    }

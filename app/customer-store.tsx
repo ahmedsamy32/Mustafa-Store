@@ -13,7 +13,16 @@ export function clearLegacyCustomerData(){
  }catch{}
 }
 
-export function useWishlist(phone:string|undefined,expire:()=>void){
+export function consumeReceipt(){
+ const url=new URL(location.href);
+ const id=url.searchParams.get("receipt");
+ if(id===null)return null;
+ url.searchParams.delete("receipt");
+ history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+ return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)?id:null;
+}
+
+export function useWishlist(userId:string|undefined,expire:()=>void){
  const [list,setList]=useState<{owner:string;ids:string[]}|null>(null);
  const [busy,wait]=useState(false),[error,fail]=useState("");
  const [attempt,retry]=useState(0);
@@ -21,26 +30,26 @@ export function useWishlist(phone:string|undefined,expire:()=>void){
  useEffect(()=>{
   const current=++version.current;
   setList(null);wait(false);fail("");
-  if(!phone)return;
+  if(!userId)return;
   request("wishlist").then(result=>{
    if(current!==version.current)return;
-   if(result.accountPhone!==phone)return expire();
-   setList({owner:phone,ids:result.ids});
+   if(result.accountId!==userId)return expire();
+   setList({owner:userId,ids:result.ids});
   }).catch(err=>{
    if(current!==version.current)return;
    if(err.status===401)expire();
    else fail("تعذّر تحميل المفضلة.");
   });
   return ()=>{version.current++};
- },[phone,attempt,expire]);
- const active=list?.owner===phone?list:null;
+ },[userId,attempt,expire]);
+ const active=list?.owner===userId?list:null;
  async function toggle(productId:string){
   if(!active||busy)return;
   const current=version.current;
   const saved=!active.ids.includes(productId);
   wait(true);fail("");
   try{
-   const result=await request("wishlist",{productId,saved,accountPhone:phone});
+   const result=await request("wishlist",{productId,saved,accountId:userId});
    if(current!==version.current)return;
    if(result.saved!==saved||result.productId!==productId)throw new Error();
    setList({owner:active.owner,ids:saved?[productId,...active.ids]:active.ids.filter(id=>id!==productId)});
@@ -51,7 +60,7 @@ export function useWishlist(phone:string|undefined,expire:()=>void){
    else fail("تعذّر تحديث المفضلة. حاولي مرة أخرى.");
   }finally{if(current===version.current)wait(false)}
  }
- return {ids:active?.ids??[],busy,loading:!!phone&&!active&&!error,error,toggle,reload:()=>retry(n=>n+1)};
+ return {ids:active?.ids??[],busy,loading:!!userId&&!active&&!error,error,toggle,reload:()=>retry(n=>n+1)};
 }
 
 export function WishlistLogin(){
@@ -59,22 +68,6 @@ export function WishlistLogin(){
   <Heart size={32}/><p>سجّل الدخول لحفظ منتجاتك المفضلة والوصول إليها في أي وقت</p>
   <a className="primary" href="/account">تسجيل الدخول</a>
  </div>;
-}
-
-export function useLatestOrder(phone:string|undefined,receipt:string|undefined,expire:()=>void){
- const [latest,setLatest]=useState<{owner:string;id:string}|null>(null);
- useEffect(()=>{
-  setLatest(null);
-  if(!phone||receipt)return;
-  let active=true;
-  request("orders").then(data=>{
-   if(!active)return;
-   if(data.accountPhone!==phone)return expire();
-   if(data.latest)setLatest({owner:phone,id:data.latest});
-  }).catch(err=>{if(active&&err.status===401)expire()});
-  return ()=>{active=false};
- },[phone,receipt,expire]);
- return phone?(receipt||(latest?.owner===phone?latest.id:null)):null;
 }
 
 type Summary=Pick<Order,"id"|"order_number"|"status"|"method"|"payment"|"total">;

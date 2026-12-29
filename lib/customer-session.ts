@@ -1,72 +1,203 @@
 import {Buffer} from "node:buffer";
-import {createHash,randomBytes,scrypt,timingSafeEqual} from "node:crypto";
-import {db} from "@/lib/backend";
+import {createHash,hkdfSync,scrypt,timingSafeEqual} from "node:crypto";
+import {createClient,type AuthError,type Session,type User} from "@supabase/supabase-js";
+import {decodeJwt,EncryptJWT,jwtDecrypt} from "jose";
+import {env} from "cloudflare:workers";
+import {z} from "zod";
+import {db,error,json,safe,withDatabase} from "@/lib/backend";
+import {cleanMobile,mobile,type CustomerProfile} from "@/lib/catalog";
+import {throttle} from "@/lib/request-limits";
 
 const production=process.env.NODE_ENV==="production";
 const cookieName=production?"__Host-mustafa-customer":"mustafa-customer-dev";
-const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
+const paymentCookie=production?"__Host-mustafa-payment":"mustafa-payment-dev";
+const lifetime=7*24*3600;
+const now=()=>Math.floor(Date.now()/1000);
+const unauthorized=()=>error("رقم الموبايل أو كلمة المرور غير صحيحة.",401);
+const duplicate=()=>error("الرقم مسجّل بالفعل. سجّلي الدخول بكلمة المرور.",409);
 
-async function derive(password:string,salt:string){
- return new Promise<Buffer>((resolve,reject)=>{
-  scrypt(password,Buffer.from(salt,"hex"),32,{N:32768,r:8,p:3,maxmem:64*1024*1024},
-   (err,key)=>err?reject(err):resolve(key));
+export function phoneToEmail(value:string){
+ const phone=cleanMobile(value);
+ if(!mobile.test(phone))throw Error("Invalid mobile");
+ return phone+"@mustafa-store.local";
+}
+
+// Never share a client between requests. Only the server communicates with Auth.
+function client(){
+ const url=env.SUPABASE_URL?.trim(),key=env.SUPABASE_SECRET_KEY?.trim();
+ if(!url||!key||!/^https:\/\/[a-z0-9.-]+\/?$/i.test(url))throw Error("Auth configuration");
+ return createClient(url,key,{
+  auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:false},
+  global:{fetch:(input,options)=>fetch(input,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)})}
  });
 }
 
-export async function passwordHash(password:string){
- const salt=randomBytes(16).toString("hex");
- return "scrypt-v1:"+salt+":"+(await derive(password,salt)).toString("hex");
+function checkError(err:AuthError|null){
+ if(err&&(!err.status||err.status>=500||err.status===429))throw Error("Auth unavailable");
 }
 
-export async function matches(password:string,hash?:string){
- // Perform the same expensive step when there is no matching account.
- const parsed=/^scrypt-v1:([0-9a-f]{32}):([0-9a-f]{64})$/.exec(hash??"");
- const derived=await derive(password,parsed?.[1]??"0".repeat(32));
- return timingSafeEqual(derived,Buffer.from(parsed?.[2]??"0".repeat(64),"hex"))&&!!parsed;
+function ownsIdentity(user:User|null,phone:string){
+ return !!user&&user.id!==env.STORE_ADMIN_USER_ID?.trim()&&!!user.email_confirmed_at&&
+  user.email===phoneToEmail(phone)&&z.string().uuid().safeParse(user.id).success;
 }
 
-function sessionHash(req:Request){
- const prefix=cookieName+"=";
- const token=req.headers.get("cookie")?.split(";").map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length);
- return token&&/^[0-9a-f]{64}$/.test(token)?digest(token):null;
+// One-time upgrade only. All new passwords are handled by Supabase Auth.
+async function legacyMatches(password:string,hash:string){
+ const parts=/^scrypt-v1:([0-9a-f]{32}):([0-9a-f]{64})$/.exec(hash);
+ if(!parts)return false;
+ const key=await new Promise<Buffer>((resolve,reject)=>{
+  scrypt(password,Buffer.from(parts[1],"hex"),32,{N:32768,r:8,p:3,maxmem:64*1024*1024},
+   (err,result)=>err?reject(err):resolve(result));
+ });
+ return timingSafeEqual(key,Buffer.from(parts[2],"hex"));
 }
 
-
-// Only a matching, paid card checkout may clear the cart. The cookie contains
-// no order identifier and is bound to the customer's current session.
-const paymentCookie=production?"__Host-mustafa-payment":"mustafa-payment-dev";
-function marker(req:Request,id:string){
- return digest(sessionHash(req)+":"+id);
-}
-export function pendingPayment(req:Request,id:string){
- const expected=paymentCookie+"="+marker(req,id);
- return req.headers.get("cookie")?.split(";").some(value=>value.trim()===expected);
-}
-export function paymentResponse(response:Response,req?:Request,id?:string){
- const value=req&&id?marker(req,id):"";
- response.headers.append("Set-Cookie",paymentCookie+"="+value+"; Path=/; Max-Age="+(value?3600:0)+
+function writeCookie(response:Response,name:string,value="",seconds=0){
+ response.headers.append("Set-Cookie",name+"="+value+"; Path=/; Max-Age="+seconds+
   "; HttpOnly; SameSite=Lax"+(production?"; Secure":""));
  return response;
 }
 
-export async function customerFor(req:Request){
- const hash=sessionHash(req);
- return hash?db.customerSession(hash):null;
+// A sealed cookie keeps the internal email, access token and refresh token out of the UI.
+// The cookie alone is never proof of a live session: Auth verifies each private request.
+const cookieSchema=z.object({
+ a:z.string().min(1),r:z.string().min(1),exp:z.number().int(),sub:z.string().uuid(),phone:z.string().regex(mobile)
+});
+type Tokens=z.infer<typeof cookieSchema>;
+function cookieKey(){
+ const key=env.SUPABASE_SECRET_KEY?.trim();
+ if(!key)throw Error("Missing configuration");
+ return new Uint8Array(hkdfSync("sha256",key,"mustafa-store","customer-session-v1",32));
+}
+function readCookie(req:Request,name:string){
+ return req.headers.get("cookie")?.split(";").map(s=>s.trim()).find(s=>s.startsWith(name+"="))?.slice(name.length+1);
+}
+async function readTokens(req:Request){
+ const raw=readCookie(req,cookieName);
+ if(!raw||raw.length>3950||raw.split(".").length!==5)return null;
+ const key=cookieKey();
+ try{
+  const {payload}=await jwtDecrypt(raw,key,{keyManagementAlgorithms:["dir"],contentEncryptionAlgorithms:["A256GCM"]});
+  return cookieSchema.parse(payload);
+ }catch{return null}
+}
+function tokens(session:Session,phone:string,exp=now()+lifetime):Tokens{
+ return cookieSchema.parse({a:session.access_token,r:session.refresh_token,sub:session.user.id,phone,exp});
+}
+async function saveCookie(response:Response,data:Tokens){
+ const value=await new EncryptJWT(data).setProtectedHeader({alg:"dir",enc:"A256GCM"}).encrypt(cookieKey());
+ if(value.length>3950)throw Error("Session too large");
+ return writeCookie(response,cookieName,value,Math.max(0,data.exp-now()));
+}
+function remaining(t:Tokens){
+ return Math.max(0,Math.min(t.exp,decodeJwt(t.a).exp??0)-now())*1000;
+}
+
+export async function authenticate(data:{action:"login"|"register";phone:string;password:string;name?:string}){
+ const {phone,password}=data;
+ const email=phoneToEmail(phone);
+ const previous=await db.customerLogin(phone);
+ const registering=data.action==="register";
+ if(registering&&previous)return duplicate();
+ const name=previous?.name??data.name??"";
+ const metadata={phone,full_name:name};
+ const supabase=client();
+ if(previous?.password_hash){
+  if(!await legacyMatches(password,previous.password_hash))return unauthorized();
+  // Keep the existing UUID. An unrelated identity using the same address cannot claim it.
+  const created=await supabase.auth.admin.createUser({id:previous.id,email,password,email_confirm:true,user_metadata:metadata});
+  if(created.error&&!["email_exists","user_already_exists"].includes(created.error.code??""))
+   throw Error("Upgrade unavailable");
+  if(created.data.user&&created.data.user.id!==previous.id)throw Error("Identity conflict");
+ }
+ const result=registering
+  ?await supabase.auth.signUp({email,password,options:{data:metadata}})
+  :await supabase.auth.signInWithPassword({email,password});
+ const {error:failure,data:{session}}=result;
+ if(failure?.status===429)return error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429);
+ checkError(failure);
+ if(failure){
+  if(failure.code==="weak_password")return error("اختاري كلمة مرور أقوى.");
+  if(registering&&["email_exists","user_already_exists"].includes(failure.code??""))return duplicate();
+  return registering?error("تعذّر إنشاء الحساب، راجعي البيانات وحاولي مرة أخرى."):unauthorized();
+ }
+ if(!session)throw Error("Immediate sign-in unavailable");
+ const verified=await supabase.auth.getUser(session.access_token);
+ const user=verified.data.user;
+ if(verified.error||!user||!ownsIdentity(user,phone)||session.user.id!==user.id||
+    (previous&&previous.id!==user.id)){
+  await supabase.auth.signOut({scope:"local"});
+  throw Error("Identity mismatch");
+ }
+ // Recover a profile after an interrupted sign-up. Metadata never determines ownership.
+ const displayName=previous||registering?name:String(user.user_metadata?.full_name??"").trim().slice(0,90);
+ const customer={id:user.id,name:displayName,phone};
+ if(!previous||previous.password_hash)await db.linkCustomer(customer,!!previous);
+ const dataCookie=tokens(session,phone);
+ return saveCookie(json({customer,remaining:remaining(dataCookie)},registering?201:200),dataCookie);
+}
+
+async function restore(req:Request){
+ let current=await readTokens(req);
+ if(!current)return null;
+ const supabase=client();
+ const refresh=(decodeJwt(current.a).exp??0)<=now()+30;
+ if(refresh){
+  const result=await supabase.auth.refreshSession({refresh_token:current.r});
+  checkError(result.error);
+  const session=result.data.session;
+  if(!session||session.user.id!==current.sub)return null;
+  current=tokens(session,current.phone,current.exp);
+ }
+ const verified=await supabase.auth.getUser(current.a);
+ checkError(verified.error);
+ const user=verified.data.user;
+ if(verified.error||!user||user.id!==current.sub||!ownsIdentity(user,current.phone))return null;
+ const sid=decodeJwt(current.a).session_id;
+ if(typeof sid!=="string"||!sid)return null;
+ const customer:CustomerProfile={id:user.id,phone:current.phone,name:String(user.user_metadata?.full_name??"").slice(0,90)};
+ return {customer,sid,remaining:remaining(current),renewed:refresh?current:null};
+}
+
+type Active=NonNullable<Awaited<ReturnType<typeof restore>>>;
+export function withCustomer(scope:"checkout"|"wishlist"|"tracking"|null,handler:(req:Request,session:Active|null)=>Promise<Response>){
+ return withDatabase(async req=>{
+  if(req.method==="POST"&&!safe(req))return error("طلب غير مسموح.",403);
+  if(scope){
+   const limited=throttle(req,scope);
+   if(limited)return limited;
+  }
+  const active=await restore(req);
+  const response=await handler(req,active);
+  return active?.renewed?saveCookie(response,active.renewed):response;
+ });
 }
 
 export async function signOut(req:Request){
- const hash=sessionHash(req);
- if(hash)await db.endSession(hash);
+ let failed=false;
+ try{
+  const current=await readTokens(req);
+  if(current){
+   const supabase=client();
+   const session=await supabase.auth.setSession({access_token:current.a,refresh_token:current.r});
+   checkError(session.error);
+   if(session.data.session){
+    const result=await supabase.auth.signOut({scope:"local"});
+    failed=!!result.error;
+   }
+  }
+ }catch{failed=true}
+ const response=failed?error("خرجتِ من هذا الجهاز، وتعذّر تأكيد إنهاء الجلسة على الخادم.",503):json({customer:null});
+ return paymentResponse(writeCookie(response,cookieName));
 }
 
-export async function signIn(account:Parameters<typeof db.startSession>[1]){
- const token=randomBytes(32).toString("hex");
- const {name,phone}=await db.startSession(digest(token),account);
- return {customer:{name,phone},token};
+// The verified Auth session ID stays stable when access and refresh tokens rotate.
+function marker(sid:string,id:string){
+ return createHash("sha256").update(sid+":"+id).digest("hex");
 }
-
-export function sessionResponse(response:Response,token=""){
- response.headers.set("Set-Cookie",cookieName+"="+token+"; Path=/; Max-Age="+(token?604800:0)+
-  "; HttpOnly; SameSite=Lax"+(production?"; Secure":""));
- return response;
+export function pendingPayment(req:Request,sid:string,id:string){
+ return readCookie(req,paymentCookie)===marker(sid,id);
+}
+export function paymentResponse(response:Response,sid?:string,id?:string){
+ return sid&&id?writeCookie(response,paymentCookie,marker(sid,id),3600):writeCookie(response,paymentCookie);
 }

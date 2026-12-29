@@ -1,6 +1,7 @@
 import {registerHooks} from "node:module";
 import assert from "node:assert/strict";
-import {createHash} from "node:crypto";
+import {scryptSync} from "node:crypto";
+import {mockAuth} from "./mock-auth.mjs";
 import {initial,categoryRows} from "./fixtures.mjs";
 
 process.env.NODE_ENV="production";
@@ -24,7 +25,7 @@ globalThis.fetch=async (url,init)=>{
  assert.equal(new URL(url).origin,"https://shop.test");
  return simulate(new Request(url,init));
 };
-const accounts=[],sessions=new Map();
+const accounts=[],auth=mockAuth();
 let offline=false;
 async function simulate(request){
  const url=new URL(request.url),q=url.searchParams;
@@ -33,25 +34,16 @@ async function simulate(request){
  const select=row=>Object.fromEntries(q.get("select").split(",").map(k=>[k,row[k]]));
  const reply=rows=>Response.json(rows);
  if(offline)return Response.json({code:"DB_DOWN"},{status:503});
- if(resource==="mustafa_customers")return reply(accounts.filter(matches).map(select));
- if(resource==="mustafa_start_session"){
-  const {p_token_hash,p_customer_id,p_name,p_phone,p_password_hash}=await request.json();
-  let customer=accounts.find(c=>c.id===p_customer_id);
-  if(!p_customer_id){
-   if(accounts.some(c=>c.phone===p_phone))return Response.json({code:"23505"},{status:409});
-   customer={id:crypto.randomUUID(),phone:p_phone,name:p_name,password_hash:p_password_hash};
-   accounts.push(customer);
-  }
-  assert.match(p_token_hash,/^[0-9a-f]{64}$/);
-  sessions.set(p_token_hash,{customer,expires:Date.now()+604800000});
-  const {id,phone,name}=customer;
-  return reply([{id,phone,name}]);
- }
- if(resource==="mustafa_customer_sessions"){
-  const hash=q.get("token_hash").slice(3),session=sessions.get(hash);
-  if(request.method==="DELETE"){sessions.delete(hash);return reply([])}
-  assert.match(q.get("expires_at"),/^gt\./);
-  return reply(!session||session.expires<=Date.parse(q.get("expires_at").slice(3))?[]:[{mustafa_customers:session.customer}]);
+ if(url.pathname.startsWith("/auth/v1/"))return auth.handle(request);
+ if(resource==="mustafa_customers"){
+  if(request.method==="GET")return reply(accounts.filter(matches).map(select));
+  const value=await request.json();
+  assert.equal(value.password_hash,null);
+  const account=request.method==="PATCH"?accounts.find(matches):value;
+  assert.ok([...auth.users.values()].some(({user})=>user.id===account.id));
+  if(request.method==="POST")accounts.push(account);
+  Object.assign(account,value,{auth_user_id:account.id});
+  return reply([select(account)]);
  }
  if(resource==="mustafa_settings")return reply([{revision:1,data:initial.settings,mustafa_categories:categoryRows(initial.settings)}]);
  if(resource==="mustafa_products")return reply(initial.products.slice(Number(q.get("offset")||0)));
@@ -107,7 +99,7 @@ assert.equal((await post({...signup,password:"short",confirmation:"short"})).sta
 const guestId=crypto.randomUUID();
 const status=(cookie,id)=>orders.GET(new Request("https://shop.test/api/orders"+(id?"?id="+id:""),{headers:{cookie}}));
 const list=async cookie=>(await wishlist.GET(req(undefined,cookie))).json();
-const save=(cookie,change={})=>wishlist.POST(req({accountPhone:login.phone,productId:"gold-0",saved:true,...change},cookie));
+const save=(cookie,change={})=>wishlist.POST(req({accountId:accounts[0]?.id,productId:"gold-0",saved:true,...change},cookie));
 assert.equal((await wishlist.GET(req())).status,401);
 assert.equal((await save("")).status,401);
 assert.equal((await wishlist.POST(req({},"","https://elsewhere.test"))).status,403);
@@ -124,16 +116,22 @@ assert.equal(tables.mustafa_orders.length,1);
 const created=await post(signup);
 assert.equal(created.status,201);
 const header=created.headers.get("set-cookie");
-assert.match(header,/^__Host-mustafa-customer=[0-9a-f]{64}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$/);
-const first=cookieOf(created),token=first.split("=")[1];
-assert.ok(sessions.has(createHash("sha256").update(token).digest("hex")));
-assert.equal(sessions.has(token),false);
-assert.match(accounts[0].password_hash,/^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
-const customer={name:signup.name,phone:login.phone};
-assert.deepEqual(await created.json(),{customer});
-assert.deepEqual(await get(first),{customer,orders:[]});
+assert.match(header,/^__Host-mustafa-customer=[\w.-]+; Path=\/; Max-Age=604(?:800|799); HttpOnly; SameSite=Lax; Secure$/);
+const first=cookieOf(created);
+const identity=auth.users.get(login.phone+"@mustafa-store.local").user;
+assert.deepEqual(identity.user_metadata,{phone:login.phone,full_name:signup.name});
+assert.equal(accounts[0].password_hash,null);
+assert.equal(accounts[0].auth_user_id,identity.id);
+const customer={id:identity.id,name:signup.name,phone:login.phone};
+const initialResponse=await created.json();
+assert.deepEqual(initialResponse.customer,customer);
+assert.ok(initialResponse.remaining>0);
+assert.doesNotMatch(JSON.stringify(initialResponse)+first,/mustafa-store\.local|access_token|refresh_token|Fixture-/);
+assert.deepEqual((await get(first)).customer,customer);
+assert.deepEqual((await get(first)).orders,[]);
+assert.deepEqual(await get(first.slice(0,-8)+"00000000"),{customer:null});
 assert.equal((await status(first,guestId)).status,404);
-assert.equal((await (await status(first)).json()).latest,null);
+assert.equal((await status(first)).status,400);
 assert.deepEqual((await list(first)).ids,[]);
 assert.equal((await save(first,{user_id:crypto.randomUUID()})).status,400);
 assert.equal((await save(first,{productId:"missing-id"})).status,404);
@@ -150,7 +148,7 @@ assert.equal(unknown.status,401);
 assert.equal(wrong.status,401);
 assert.deepEqual(await unknown.json(),await wrong.json());
 
-const linked={accountPhone:customer.phone,customer_id:crypto.randomUUID()};
+const linked={accountId:customer.id,customer_id:crypto.randomUUID()};
 assert.equal((await place("",linked)).status,401);
 assert.equal((await place(first,{})).status,409);
 assert.equal((await place(first,{...linked,id:guestId})).status,409);
@@ -158,20 +156,20 @@ assert.equal((await place(first,{...linked,customer:{...checkout.customer,phone:
 assert.equal(tables.mustafa_orders[1].customer_id,accounts[0].id);
 const history=(await get(first)).orders;
 assert.equal(history.length,1);
-assert.deepEqual(Object.keys(history[0]).sort(),["cod_fee","created","items","method","order_number","payment","shipping","status","total"]);
+assert.deepEqual(Object.keys(history[0]).sort(),["cod_fee","created","id","items","method","order_number","payment","shipping","status","total"]);
 const second=cookieOf(await post({...signup,phone:"01500000000"}));
-assert.notEqual(accounts[0].password_hash,accounts[1].password_hash);
+assert.notEqual(accounts[0].id,accounts[1].id);
 assert.deepEqual((await get(second)).orders,[]);
 const ownId=tables.mustafa_orders[1].id;
-assert.equal((await (await status(first)).json()).latest,ownId);
+assert.equal(history[0].id,ownId);
 assert.equal((await status(first,ownId)).status,200);
 assert.equal((await status(second,ownId)).status,404);
-assert.equal((await (await status(second)).json()).latest,null);
+assert.equal((await status(second)).status,400);
 assert.deepEqual((await list(second)).ids,[]);
 assert.equal((await save(second)).status,409);
-assert.equal((await save(second,{accountPhone:"01500000000"})).status,200);
+assert.equal((await save(second,{accountId:accounts[1].id})).status,200);
 assert.equal(favorites.length,2);
-assert.equal((await save(second,{accountPhone:"01500000000",saved:false})).status,200);
+assert.equal((await save(second,{accountId:accounts[1].id,saved:false})).status,200);
 assert.deepEqual((await list(second)).ids,[]);
 assert.deepEqual((await list(first)).ids,["gold-0"]);
 assert.equal((await place(second,linked)).status,409);
@@ -186,7 +184,32 @@ const returning=cookieOf(await post(login));
 assert.notEqual(returning,first);
 assert.deepEqual((await list(returning)).ids,["gold-0"]);
 assert.deepEqual((await get(returning)).orders,history);
-for(const session of sessions.values())session.expires=0;
+assert.ok(auth.events.includes("logout"));
+const realNow=Date.now;
+const later=realNow()+3610000;
+Date.now=()=>later;
+const renewed=await customers.GET(req(undefined,returning));
+Date.now=realNow;
+assert.ok(auth.events.includes("refresh_token"));
+assert.deepEqual((await renewed.json()).orders,history);
+assert.ok(renewed.headers.get("set-cookie"));
+assert.deepEqual((await get(cookieOf(renewed))).customer,customer);
+auth.sessions.clear();
+const salt="be".repeat(16);
+const old={id:crypto.randomUUID(),phone:"01111111111",name:"عميل قديم",
+ password_hash:"scrypt-v1:"+salt+":"+scryptSync(login.password,Buffer.from(salt,"hex"),32,{N:32768,r:8,p:3,maxmem:64*1024*1024}).toString("hex")};
+accounts.push(old);
+const oldLogin={...login,phone:old.phone};
+assert.equal((await post({...oldLogin,password:"wrong-old-password"})).status,401);
+assert.ok(old.password_hash);
+assert.equal(auth.users.has(old.phone+"@mustafa-store.local"),false);
+const upgraded=await post(oldLogin);
+assert.equal(upgraded.status,200);
+assert.equal(old.password_hash,null);
+assert.equal((await get(cookieOf(upgraded))).customer.id,old.id);
+assert.equal(auth.users.get(old.phone+"@mustafa-store.local").user.id,old.id);
+assert.deepEqual((await get(cookieOf(upgraded))).orders,[]);
+console.log("PASS | verified Auth UUID, refresh rotation, invalid cookies and one-time upgrade preserving UUID");
 assert.deepEqual(await get(returning),{customer:null});
 assert.equal((await place(returning,linked)).status,401);
 assert.equal((await status(returning,ownId)).status,401);

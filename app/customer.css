@@ -71,7 +71,10 @@ a.customer-link:hover,.orders-heading button:hover{text-decoration:underline}
 .customer-profile button:hover{background:var(--pale)}
 .customer-profile button bdi{margin-inline-start:auto;background:var(--pale);border-radius:10px;min-width:26px;text-align:center;color:var(--wine);font-size:.86rem}
 .customer-orders{padding:24px}
-.orders-heading{justify-content:space-between;margin-bottom:18px;color:var(--wine)}
+.orders-heading{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px;color:var(--wine)}
+.order-shortcuts{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.order-shortcuts button:first-child:not(:only-child){background:var(--pale);padding:5px 11px;border-radius:10px}
+.purchase-lines .track-order{min-height:40px;margin-bottom:12px;padding:6px 12px;font-size:.93rem}
 .orders-heading h2{font-size:1.4rem}
 .orders-heading button{color:var(--wine);font-size:.9rem;gap:5px;min-height:36px}
 .no-purchases{display:grid;justify-items:center;text-align:center;gap:10px;padding:40px 0}
