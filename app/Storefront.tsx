@@ -274,7 +274,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="wrap foot">
  <Brand name={s.name} logo={s.logo}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
- {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>التواصل معنا</a>}
+ {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>التواصل واتساب</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  </div>
  </footer>
