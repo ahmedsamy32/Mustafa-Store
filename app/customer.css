@@ -1,3 +1,6 @@
+.wishlist-login{display:grid;justify-items:center;gap:16px;text-align:center;max-width:330px;margin:36px auto;color:var(--wine)}
+.wishlist-login p{font-weight:600;line-height:1.9;color:var(--ink)}
+.wishlist-warning{position:fixed;bottom:22px;inset-inline:16px;margin:auto;max-width:440px;z-index:15;background:var(--wine);color:#fff;border-radius:12px;padding:14px;text-align:center}
 .customer-entry.signed-in{background:var(--pale);color:var(--wine)}
 .customer-entry.signed-in::after{content:"";position:absolute;right:3px;bottom:4px;background:#298357;width:9px;height:9px;border-radius:50%;border:2px solid white}
 .customer-link,.customer-tabs,.customer-summary,.customer-profile button,.orders-heading,.orders-heading h2,.orders-heading button,.purchase-lines>div{display:flex;align-items:center;gap:10px}

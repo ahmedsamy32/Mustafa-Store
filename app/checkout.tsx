@@ -25,7 +25,7 @@ export function Checkout({store,lines,subtotal,back,done,profile}:{profile:Custo
   try{
    const r=await request("orders",{id,customer,accountPhone:profile.phone,revision:store.revision,method,reference:digits(field("reference")),items:lines.map(({id,count,price})=>({id,count,price})),total});
    if(r.id!==id || (method==="card"&&!r.url))throw new Error("لم يتم تأكيد تسجيل الطلب.");
-   if(r.url){localStorage.setItem("luna-last",r.id);window.location.assign(r.url);return}
+   if(r.url){window.location.assign(r.url);return}
    done({id:r.id,order_number:r.order_number,total,method});
   }catch(err){
    if((err as {status?:number}).status===401){

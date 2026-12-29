@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {db,json,error,safe,withDatabase} from "@/lib/backend";
 import {phone,mobile} from "@/lib/catalog";
-import {customerFor,matches,passwordHash,sessionResponse,signIn,signOut} from "@/lib/customer-session";
+import {customerFor,matches,passwordHash,paymentResponse,sessionResponse,signIn,signOut} from "@/lib/customer-session";
 import {readJson} from "@/lib/request-body";
 import {throttle} from "@/lib/request-limits";
 
@@ -20,7 +20,8 @@ export const GET=withDatabase(async req=>{
  if(!profile)return json({customer:null});
  const {id,name,phone}=profile;
  const orders=new URL(req.url).searchParams.get("orders")==="1"?await db.customerOrders(id):undefined;
- return json({customer:{name,phone},orders});
+ const remaining=profile.expiresAt?Math.max(0,Date.parse(profile.expiresAt)-Date.now()):undefined;
+ return json({customer:{name,phone},orders,remaining:orders?undefined:remaining});
 });
 
 export const POST=withDatabase(async req=>{
@@ -32,7 +33,7 @@ export const POST=withDatabase(async req=>{
  const data=result.data;
  if(data.action==="logout"){
   await signOut(req);
-  return sessionResponse(json({customer:null}));
+  return paymentResponse(sessionResponse(json({customer:null})));
  }
  const limited=throttle(req,data.action==="register"?"customerRegister":"customerLogin");
  if(limited)return limited;

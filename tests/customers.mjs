@@ -17,6 +17,8 @@ registerHooks({
 const customers=await import("../app/api/customer/route.ts");
 const admin=await import("../app/api/admin/route.ts");
 const orders=await import("../app/api/orders/route.ts");
+const wishlist=await import("../app/api/wishlist/route.ts");
+const favorites=[];
 const tables={mustafa_orders:[]};
 globalThis.fetch=async (url,init)=>{
  assert.equal(new URL(url).origin,"https://shop.test");
@@ -53,6 +55,23 @@ async function simulate(request){
  }
  if(resource==="mustafa_settings")return reply([{revision:1,data:initial.settings,mustafa_categories:categoryRows(initial.settings)}]);
  if(resource==="mustafa_products")return reply(initial.products.slice(Number(q.get("offset")||0)));
+ if(resource==="mustafa_wishlist"){
+  if(request.method==="POST"){
+   const record=await request.json();
+   assert.ok(accounts.some(c=>c.id===record.user_id));
+   if(favorites.some(f=>f.user_id===record.user_id&&f.product_id===record.product_id))
+    return Response.json({code:"23505"},{status:409});
+   favorites.push(record);
+   return reply([select(record)]);
+  }
+  assert.ok(q.has("user_id"));
+  const rows=favorites.filter(matches);
+  if(request.method==="DELETE"){
+   assert.ok(q.has("product_id"));
+   for(const item of rows)favorites.splice(favorites.indexOf(item),1);
+  }
+  return reply(rows.map(select));
+ }
  if(resource==="mustafa_orders"){
   const rows=tables.mustafa_orders;
   if(request.method==="POST"){
@@ -86,9 +105,16 @@ assert.equal((await post({...signup,phone:"123"})).status,400);
 assert.equal((await post({...signup,confirmation:"Mismatch!"})).status,400);
 assert.equal((await post({...signup,password:"short",confirmation:"short"})).status,400);
 const guestId=crypto.randomUUID();
-// Historical guest orders remain trackable but cannot be claimed by registering the same phone.
+const status=(cookie,id)=>orders.GET(new Request("https://shop.test/api/orders"+(id?"?id="+id:""),{headers:{cookie}}));
+const list=async cookie=>(await wishlist.GET(req(undefined,cookie))).json();
+const save=(cookie,change={})=>wishlist.POST(req({accountPhone:login.phone,productId:"gold-0",saved:true,...change},cookie));
+assert.equal((await wishlist.GET(req())).status,401);
+assert.equal((await save("")).status,401);
+assert.equal((await wishlist.POST(req({},"","https://elsewhere.test"))).status,403);
+assert.equal((await status("")).status,401);
+// Historical guest orders cannot be looked up or claimed by registering the same phone.
 tables.mustafa_orders.push({...checkout,id:guestId,order_number:"MS-1001",customer_id:null,status:"new",payment:"pending"});
-assert.equal((await orders.GET(new Request("https://shop.test/api/orders?id="+guestId))).status,200);
+assert.equal((await status("",guestId)).status,401);
 for(const method of ["cod","instapay","cash","card"]){
  assert.equal((await place("",{method,customer_id:crypto.randomUUID()})).status,401);
 }
@@ -106,6 +132,15 @@ assert.match(accounts[0].password_hash,/^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
 const customer={name:signup.name,phone:login.phone};
 assert.deepEqual(await created.json(),{customer});
 assert.deepEqual(await get(first),{customer,orders:[]});
+assert.equal((await status(first,guestId)).status,404);
+assert.equal((await (await status(first)).json()).latest,null);
+assert.deepEqual((await list(first)).ids,[]);
+assert.equal((await save(first,{user_id:crypto.randomUUID()})).status,400);
+assert.equal((await save(first,{productId:"missing-id"})).status,404);
+assert.equal((await save(first)).status,200);
+assert.equal((await save(first)).status,200);
+assert.deepEqual((await list(first)).ids,["gold-0"]);
+assert.equal(favorites.length,1);
 assert.equal((await admin.GET(req(undefined,first))).status,403);
 assert.equal((await post({...signup,phone:login.phone})).status,409);
 assert.equal(accounts.length,1);
@@ -127,19 +162,37 @@ assert.deepEqual(Object.keys(history[0]).sort(),["cod_fee","created","items","me
 const second=cookieOf(await post({...signup,phone:"01500000000"}));
 assert.notEqual(accounts[0].password_hash,accounts[1].password_hash);
 assert.deepEqual((await get(second)).orders,[]);
+const ownId=tables.mustafa_orders[1].id;
+assert.equal((await (await status(first)).json()).latest,ownId);
+assert.equal((await status(first,ownId)).status,200);
+assert.equal((await status(second,ownId)).status,404);
+assert.equal((await (await status(second)).json()).latest,null);
+assert.deepEqual((await list(second)).ids,[]);
+assert.equal((await save(second)).status,409);
+assert.equal((await save(second,{accountPhone:"01500000000"})).status,200);
+assert.equal(favorites.length,2);
+assert.equal((await save(second,{accountPhone:"01500000000",saved:false})).status,200);
+assert.deepEqual((await list(second)).ids,[]);
+assert.deepEqual((await list(first)).ids,["gold-0"]);
 assert.equal((await place(second,linked)).status,409);
 const logout=await post({action:"logout"},first);
 assert.match(logout.headers.get("set-cookie"),/Max-Age=0/);
 assert.deepEqual(await get(first),{customer:null});
+assert.equal((await status(first,ownId)).status,401);
+assert.equal((await save(first,{saved:false})).status,401);
 assert.equal((await place(first,linked)).status,401);
 assert.ok((await get(second)).customer);
 const returning=cookieOf(await post(login));
 assert.notEqual(returning,first);
+assert.deepEqual((await list(returning)).ids,["gold-0"]);
 assert.deepEqual((await get(returning)).orders,history);
 for(const session of sessions.values())session.expires=0;
 assert.deepEqual(await get(returning),{customer:null});
 assert.equal((await place(returning,linked)).status,401);
+assert.equal((await status(returning,ownId)).status,401);
+assert.equal((await wishlist.GET(req(undefined,returning))).status,401);
 offline=true;
+assert.equal((await save(returning)).status,503);
 const failedSignup=await post({...signup,phone:"01200000000"});
 assert.equal(failedSignup.status,503);
 assert.equal(failedSignup.headers.get("set-cookie"),null);
@@ -148,4 +201,4 @@ assert.equal(failed.status,503);
 assert.equal(failed.headers.get("set-cookie"),null);
 assert.equal((await place(returning,linked)).status,503);
 assert.equal(tables.mustafa_orders.length,2);
-console.log("PASS customer signup/login, cookies, duplicate numbers, isolation from admin, mandatory login for all payment methods, historical guest orders, checkout, stale sessions, logout and failed writes");
+console.log("PASS isolated wishlist, authenticated tracking, customer signup/login, cookies, duplicate numbers, isolation from admin, mandatory login for all payment methods, historical guest orders, checkout, stale sessions, logout and failed writes");

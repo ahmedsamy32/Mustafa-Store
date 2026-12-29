@@ -5,7 +5,7 @@ import {z} from "zod";
 import {db,json,safe,invalid,error,getStore} from "@/lib/backend";
 import {delivery,governorates,hasRegions,visibleCategories,mobile,phone,digits,type Order,type Line} from "@/lib/catalog";
 import {variantItem} from "@/lib/products";
-import {customerFor} from "@/lib/customer-session";
+import {customerFor,pendingPayment,paymentResponse} from "@/lib/customer-session";
 import {startPayment} from "@/lib/paymob";
 export const dynamic="force-dynamic";
 const input=z.object({
@@ -23,10 +23,18 @@ const input=z.object({
 async function handleGET(req:Request){
  const limited=throttle(req,"tracking");
  if(limited)return limited;
+ const customer=await customerFor(req);
+ if(!customer?.id)return error("يرجى تسجيل الدخول لمتابعة طلباتك ومشاهدة الطلبات السابقة",401);
  const id=new URL(req.url).searchParams.get("id");
- if(!id||!z.string().uuid().safeParse(id).success)return invalid();
- const order=await db.status(id);
- return order?json(order):error("الطلب غير موجود.",404);
+ if(id!==null&&!z.string().uuid().safeParse(id).success)return invalid();
+ if(id===null)return json({latest:await db.latestOrderId(customer.id),accountPhone:customer.phone});
+ const order=await db.customerStatus(customer.id,id);
+ if(!order)return error("الطلب غير موجود.",404);
+ const {items,...summary}=order;
+ if(order.method==="card"&&order.payment==="paid"&&pendingPayment(req,order.id)){
+  return paymentResponse(json({...summary,paidCart:items.map(({id,count})=>({id,count}))}));
+ }
+ return json(summary);
 }
 async function handlePOST(req:Request){
  if(!safe(req))return error("طلب غير مسموح.",403);
@@ -81,7 +89,7 @@ async function handlePOST(req:Request){
   try{
    const {gateway,url}=await startPayment(order);
    const saved=await db.insert({...order,gateway_order:gateway});
-   return json({...saved,url});
+   return paymentResponse(json({...saved,url}),req,saved.id);
   }catch{return error("تعذّر بدء الدفع بالبطاقة. حاولي لاحقًا أو اختاري الدفع عند الاستلام.",502)}
  }
  return json(await db.insert(order));

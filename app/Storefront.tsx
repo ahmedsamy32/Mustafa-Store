@@ -1,8 +1,9 @@
 "use client";
-import {useEffect,useMemo,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {clearLegacyCustomerData,OrderTracking,useLatestOrder,useWishlist,WishlistLogin} from "./customer-store";
 import {CustomerAccount,useCustomer} from "./CustomerAccount";
-import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
-import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
+import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,MessageCircle,Plus,X} from "lucide-react";
+import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,type Product,type Store} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
@@ -17,8 +18,9 @@ type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|
 const navigation:[View,string][]=[["home","الرئيسية"],["all","كل المنتجات"],["new","وصل حديثًا"],["sale","العروض"]];
 const viewPath=(v:View)=>v==="account"?"/account":v==="home"?"/":v==="all"?"/products":"/products?view="+v;
 const titleOf=(v:View)=>v==="account"?"حسابي":navigation.find(n=>n[0]===v)?.[1]||"";
-function load<T,>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)??"null")??fallback}catch{return fallback}}
-function save(key:string,value:any){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
+type Cart=Record<string,number>;
+function loadCart():Cart{try{return JSON.parse(localStorage.getItem("luna-bag")??"{}")??{}}catch{return {}}}
+function saveCart(cart:Cart){try{localStorage.setItem("luna-bag",JSON.stringify(cart))}catch{}}
 function CategoryCover({name,sources}:{name:string;sources:string[]}){
  const [failed,markFailed]=useState<string[]>([]);
  const src=sources.find(url=>!failed.includes(url));
@@ -33,20 +35,27 @@ function CategoryCover({name,sources}:{name:string;sources:string[]}){
 
 export default function Storefront({start,view,categoryId,term="",productId}:{start:Store|null;view:View;categoryId?:number;term?:string;productId?:string}){
  const [shop,setShop]=useState<Store>(start??initial),[loaded,ready]=useState(Boolean(start)),[offline,fail]=useState(false);
- const [cart,setCart]=useState<Record<string,number>>({}),[likes,setLikes]=useState<string[]>([]);
+ const [cart,setCart]=useState<Cart>({});
  const [panel,open]=useState<Panel>(""),[dropdown,drop]=useState(false);
  const {customer,change,restoring,unavailable,reload}=useCustomer();
  const [resumeCheckout,resume]=useState(false);
- function session(next:typeof customer){
-  change(next);
-  if(!next){
-   lastId("");track(null);remember(null);
-   try{localStorage.removeItem("luna-last")}catch{}
-  }
+ const expire=useCallback(()=>change(null),[change]);
+ const wishlist=useWishlist(customer?.phone,expire);
+ const [purchase,remember]=useState<(Receipt&{owner:string})|null>(null);
+ const receipt=customer&&purchase?.owner===customer.phone?purchase:null;
+ const last=useLatestOrder(customer?.phone,receipt?.id,expire);
+ const [tracking,selectOrder]=useState<{owner:string;id:string}|null>(null);
+ const trackingId=customer&&tracking?.owner===customer.phone?tracking.id:null;
+ function showTracking(id:string){
+  if(!customer)return;
+  selectOrder({owner:customer.phone,id});open("status");
  }
+ useEffect(()=>{
+  remember(null);selectOrder(null);
+  open(current=>current==="status"||current==="success"?"":current);
+ },[customer?.phone]);
  const [sort,sortBy]=useState("default"),[query,search]=useState("");
  const [slide,move]=useState(0),[detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
- const [receipt,remember]=useState<Receipt|null>(null),[last,lastId]=useState(""),[order,track]=useState<Order|null>(null),[trackError,warn]=useState(false);
  const menu=useRef<HTMLDivElement>(null),touch=useRef(0);
  const {settings:s,products,categories}=shop;
  const paused=s.ordersOpen===false||s.disabledRegions?.length===governorates.length;
@@ -88,7 +97,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const lines=items.map(p=>({id:p.id,name:p.name,photo:p.photo,price:p.price,count:cart[p.id]}));
  const count=lines.reduce((a,p)=>a+p.count,0);
  const subtotal=lines.reduce((a,p)=>a+p.count*p.price,0);
- function updateCart(next:Record<string,number>){setCart(next);save("luna-bag",next)}
+ const updateCart=useCallback((next:Cart)=>{setCart(next);saveCart(next)},[]);
+ const paid=useCallback((items:{id:string;count:number}[])=>{
+  const current=loadCart();
+  if(items.length===Object.keys(current).length&&items.every(item=>current[item.id]===item.count))updateCart({});
+ },[updateCart]);
  function refresh(){
   fail(false);
   request("shop").then(data=>{setShop(data);ready(true)}).catch(()=>fail(true));
@@ -96,16 +109,13 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  useEffect(()=>{
   if(!start)refresh();
   function restore(){
-   setCart(load("luna-bag",{}));setLikes(load("luna-saved",[]));
-   lastId(localStorage.getItem("luna-last")||"");
+   clearLegacyCustomerData();
+   setCart(loadCart());
   }
   restore();
   window.addEventListener("pageshow",restore);
-  const params=new URLSearchParams(location.search),returned=params.get("receipt");
+  const params=new URLSearchParams(location.search);
   if(view==="account"&&params.get("checkout")==="1")resume(true);
-  const recent=localStorage.getItem("luna-last")||"";
-  lastId(recent);
-  if(returned&&recent===returned){history.replaceState(null,"","/");open("status")}
   const outside=(e:MouseEvent)=>{if(!menu.current?.contains(e.target as Node))drop(false)};
   const key=(e:KeyboardEvent)=>{if(e.key==="Escape")drop(false)};
   document.addEventListener("click",outside);document.addEventListener("keydown",key);
@@ -122,23 +132,20 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   document.title=view==="home"?s.name+" | متجر الإكسسوارات":heading+" | "+s.name;
  },[view,heading,s.name,productId]);
  useEffect(()=>{
-  if(panel!=="status"||!last)return;
-  let cancel=false,timer:number;
-  track(null);warn(false);
-  async function read(){
-   try{
-    const result=await request("orders?id="+encodeURIComponent(last));
-    if(cancel)return;
-    track(result);
-    if(result.method==="card"&&result.payment==="pending")timer=window.setTimeout(read,5000);
-    if(result.method==="card"&&result.payment==="paid"&&load("cleared","")!==last){updateCart({});save("cleared",last)}
-   }catch{if(!cancel)warn(true)}
-  }
-  read();return ()=>{cancel=true;clearTimeout(timer)}
- },[panel,last]);
+  if(restoring)return;
+  const url=new URL(location.href);
+  const id=url.searchParams.get("receipt");
+  if(id===null)return;
+  url.searchParams.delete("receipt");
+  history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+  if(customer&&/^[a-f0-9-]{36}$/i.test(id))showTracking(id);
+ },[restoring,customer]);
  function setQty(id:string,n:number){const copy={...cart};if(n<=0)delete copy[id];else copy[id]=Math.min(n,20);updateCart(copy)}
  function add(p:Product,n=1){if(p.details?.variants?.length||p.details?.soldOut)return detailOf(p);setQty(p.id,(cart[p.id]||0)+n);open("bag")}
- function toggle(id:string){const next=likes.includes(id)?likes.filter(k=>k!==id):[id,...likes];setLikes(next);save("luna-saved",next)}
+ function toggle(id:string){
+  if(!customer||wishlist.error){open("likes");return}
+  void wishlist.toggle(id);
+ }
  function go(next:View,q=""){
   window.location.assign(q?"/products?q="+encodeURIComponent(q):viewPath(next));
  }
@@ -157,8 +164,8 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  {dropdown&&<div className="dropdown">{categories.map(categoryLink)}</div>}
  </div>}</div>)}</>;
  function fav(p:Product){
-  const liked=likes.includes(p.id);
-  return <button className={"icon fav "+(liked?"liked":"")} aria-pressed={liked} aria-label={(liked?"إزالة من المفضلة ":"إضافة للمفضلة ")+p.name} onClick={()=>toggle(p.id)}><Heart fill={liked?"currentColor":"none"} size={21}/></button>
+  const liked=wishlist.ids.includes(p.id);
+  return <button className={"icon fav "+(liked?"liked":"")} aria-pressed={liked} disabled={wishlist.busy||wishlist.loading} aria-label={(liked?"إزالة من المفضلة ":"إضافة للمفضلة ")+p.name} onClick={()=>toggle(p.id)}><Heart fill={liked?"currentColor":"none"} size={21}/></button>
  }
  function small(p:Product,bag=false){
   return <div className="row" key={p.id}>
@@ -204,7 +211,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const searchButton=<button className="icon" aria-label="بحث" onClick={()=>{search("");open("search")}}><Search/></button>;
  const empty=(label:string)=><div className="empty"><p>{label}</p><button className="primary" onClick={()=>go("all")}>تسوّقي الآن</button></div>;
  const head:Record<Panel,string>={"":"","menu":"القائمة",search:"البحث",likes:"المفضلة",detail:"تفاصيل المنتج",bag:"سلة التسوق",checkout:"إتمام الطلب",success:"تفاصيل الطلب",status:"متابعة الطلب",help:"الشحن والدفع"};
- const saved=products.filter(p=>likes.includes(p.id));
+ const saved=products.filter(p=>p.shown&&wishlist.ids.includes(p.id));
  const matches=products.filter(p=>found(p,query)).slice(0,6);
  return <>
  <header><div className="wrap top">
@@ -231,7 +238,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
    {cover(c)}<strong>{c.name}</strong>
   </a>)}</div>
 </section>}
- {view==="account"?<CustomerAccount key={receipt?.id} customer={customer} onChange={session}
+ {view==="account"?<CustomerAccount key={receipt?.id} customer={customer} onChange={change}
   restoring={restoring} unavailable={unavailable} reload={reload} checkout={resumeCheckout&&count>0}
   cartCount={count} savedCount={saved.length} showBag={()=>open("bag")} showSaved={()=>open("likes")}/>:
  single?<section className="wrap collection single-product">
@@ -269,14 +276,19 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <div className="wrap foot">
  <Brand name={s.name} logo={s.logo}/>
  <button onClick={()=>open("help")}><Truck size={20}/>الشحن والدفع</button>
- {last&&<button onClick={()=>open("status")}><Package size={20}/>متابعة آخر طلب</button>}
+ {last&&<button onClick={()=>showTracking(last)}><Package size={20}/>متابعة آخر طلب</button>}
  {s.whatsapp&&<a href={"https://wa.me/2"+s.whatsapp} rel="noreferrer" target="_blank"><MessageCircle size={20}/>تواصلي معنا</a>}
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
- {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
- {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
+ {customer&&wishlist.error&&panel!=="likes"&&<button className="wishlist-warning" role="alert" onClick={wishlist.reload}>{wishlist.error} إعادة المحاولة</button>}
+ {panel&&(panel!=="status"||trackingId)&&(panel!=="success"||receipt)&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
+ {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}{last&&<button onClick={()=>showTracking(last)}>متابعة آخر طلب</button>}</div>}
  {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
- {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
+ {panel==="likes"&&<div className="pad">
+  {restoring||wishlist.loading?<p role="status">جارٍ التحميل…</p>:!customer?<WishlistLogin/>:
+   wishlist.error?<p className="error" role="alert">{wishlist.error}<button className="text-button" onClick={wishlist.reload}>إعادة المحاولة</button></p>:
+   saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}
+ </div>}
  {panel==="detail"&&detail&&productContent(detail)}
  {panel==="bag"&&(items.length?<><div className="pad bag-rows">{items.map(p=>small(p,true))}</div>
  <div className="pad checkout-footer">
@@ -288,10 +300,10 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   <p className="customer-note">انتهت الجلسة. سجّلي الدخول لإتمام الطلب بنفس السلة.</p>
   <a className="primary wide" href="/account?checkout=1">تسجيل الدخول</a>
  </div>}
- {panel==="checkout"&&customer&&<Checkout key={customer.phone} profile={customer} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember(r);updateCart({});lastId(r.id);localStorage.setItem("luna-last",r.id);open("success")}}/>}
+ {panel==="checkout"&&customer&&<Checkout key={customer.phone} profile={customer} store={shop} lines={lines} subtotal={subtotal} back={()=>open("bag")} done={r=>{remember({...r,owner:customer.phone});updateCart({});open("success")}}/>}
  {panel==="success"&&receipt&&<div className="pad receipt"><Check className="stamp"/><h2>تم تسجيل طلبكِ</h2><p>{receipt.method==="cod"?"هنتواصل معاكِ لتأكيد العنوان قبل الشحن.":"هنراجع التحويل ونتواصل معاكِ لتأكيد الطلب."}</p>
  <div className="pair">رقم الطلب<b dir="ltr">{numberOf(receipt.id,receipt.order_number)}</b></div><div className="pair">{methods[receipt.method]}<b>{money(receipt.total)}</b></div><button className="primary wide" onClick={()=>go("home")}>العودة للرئيسية</button></div>}
- {panel==="status"&&<div className="pad receipt"><Clock3 className="stamp"/><h2>طلب رقم <bdi>{numberOf(last,order?.order_number)}</bdi></h2>{order?<><div className="pair">حالة الطلب<b>{states[order.status]}</b></div><div className="pair">{methods[order.method]}<b>{payments[order.payment]}</b></div><div className="pair">الإجمالي<b>{money(order.total)}</b></div>{order.method==="card"&&order.payment==="pending"&&<p>في انتظار تأكيد Paymob. لا تعيدي الدفع أثناء المراجعة.</p>}</>:<p>{trackError?"تعذر الوصول للطلب.":"جارٍ استرجاع حالة الطلب…"}</p>}</div>}
+ {panel==="status"&&trackingId&&<OrderTracking key={trackingId} id={trackingId} expire={expire} paid={paid}/>}
  {panel==="help"&&<div className="pad help"><h3>مصاريف الشحن</h3><p>{hasRegions(s)?"تظهر تكلفة الشحن حسب المحافظة عند إتمام الطلب.":s.shipping?money(s.shipping)+" لكل طلب.":"الشحن مجاني."} {s.freeShippingFrom!=null&&"الشحن مجاني للمنتجات بقيمة "+money(s.freeShippingFrom)+" أو أكثر. "} {!!s.codFee&&"رسوم الدفع عند الاستلام "+money(s.codFee)+"."} هنأكد تفاصيل التوصيل معاكِ على رقم الموبايل المسجّل في الطلب.</p><h3>الدفع</h3><p>الدفع عند الاستلام متاح.{(s.cash||s.instapay)&&" التحويلات بتتراجع قبل تأكيد الطلب."}{s.cards&&shop.cardReady&&" ممكن كمان تدفعي بالبطاقة عن طريق Paymob."}</p></div>}
  </Modal>}
  </>

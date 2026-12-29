@@ -4,7 +4,7 @@ import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSoc
 import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
 
 type Config={SUPABASE_URL?:string;SUPABASE_SECRET_KEY?:string};
-type Table="rpc/mustafa_start_session"|"mustafa_customers"|"mustafa_customer_sessions"|"rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
+type Table="mustafa_wishlist"|"rpc/mustafa_start_session"|"mustafa_customers"|"mustafa_customer_sessions"|"rpc/mustafa_write_catalog"|"mustafa_settings"|"mustafa_products"|"mustafa_orders";
 type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,order_number,method,status,payment,total";
@@ -201,11 +201,11 @@ export function database(config:Config){
  }
  type CustomerRow=CustomerProfile&{id:string};
  async function customerSession(tokenHash:string){
-  const session=one(await rows<{mustafa_customers:CustomerRow}>("mustafa_customer_sessions",{
+  const session=one(await rows<{expires_at:string;mustafa_customers:CustomerRow}>("mustafa_customer_sessions",{
    token_hash:"eq."+tokenHash,expires_at:"gt."+new Date().toISOString(),
-   select:"mustafa_customers(id,name,phone)"
+   select:"expires_at,mustafa_customers(id,name,phone)"
   }));
-  return session?.mustafa_customers??null;
+  return session?.mustafa_customers?{...session.mustafa_customers,expiresAt:session.expires_at}:null;
  }
  async function startSession(tokenHash:string,account:{id:string}|(CustomerProfile&{password_hash:string})){
   const params="id" in account?{p_customer_id:account.id}:
@@ -214,7 +214,44 @@ export function database(config:Config){
   if(!row?.id||("id" in account?row.id!==account.id:row.phone!==account.phone))throw new DatabaseError(502,"SESSION_UNCONFIRMED");
   return row;
  }
+ async function wishlist(userId:string){
+  const ids:string[]=[];
+  for(;;){
+   const batch=await rows<{product_id:string}>("mustafa_wishlist",{
+    user_id:"eq."+userId,select:"product_id",order:"created_at.desc,id.desc",limit:"500",offset:String(ids.length)
+   });
+   if(!batch.length)return ids;
+   ids.push(...batch.map(row=>row.product_id));
+   if(batch.length<500)return ids;
+  }
+ }
+ async function setFavorite(userId:string,productId:string,saved:boolean){
+  const target={user_id:"eq."+userId,product_id:"eq."+productId,select:"product_id"};
+  if(!saved){
+   await rows("mustafa_wishlist",target,"DELETE");
+   return;
+  }
+  type Favorite={product_id:string};
+  let row:Favorite|null;
+  try{
+   row=one(await rows<Favorite>("mustafa_wishlist",{select:"product_id"},"POST",{user_id:userId,product_id:productId}));
+  }catch(err){
+   if(!(err instanceof DatabaseError)||err.code!=="23505")throw err;
+   row=one(await rows<Favorite>("mustafa_wishlist",target));
+  }
+  if(row?.product_id!==productId)throw new DatabaseError(502,"UNCONFIRMED_WISHLIST");
+ }
+ async function latestOrderId(userId:string){
+  const latest=one(await rows<{id:string}>("mustafa_orders",{customer_id:"eq."+userId,select:"id",order:"created.desc,id.desc",limit:"1"}));
+  return latest?.id??null;
+ }
+ async function customerStatus(userId:string,id:string){
+  return one(await rows<Status&Pick<Order,"items">>("mustafa_orders",{
+   customer_id:"eq."+userId,id:"eq."+id,select:statusFields+",items"
+  }));
+ }
  return {store,readSettings,saveSettings,categoryInUse,product,insert,update,setPayment,writeCatalog,
+  customerStatus,latestOrderId,wishlist,setFavorite,
   customerSession,startSession,
   customerLogin:async(phone:string)=>one(await rows<{id:string;password_hash:string}>("mustafa_customers",{phone:"eq."+phone,select:"id,password_hash"})),
   endSession:(hash:string)=>rows("mustafa_customer_sessions",{token_hash:"eq."+hash,select:"customer_id"},"DELETE"),
@@ -227,6 +264,7 @@ export function database(config:Config){
    await Promise.all([
     rows("mustafa_orders",{select:orderFields+",gateway_order,gateway_txn,customer_id",limit:"0"}),
     rows("mustafa_customers",{select:"id,name,phone,password_hash",limit:"0"}),
+    rows("mustafa_wishlist",{select:"id,user_id,product_id,created_at",limit:"0"}),
     rows("mustafa_customer_sessions",{select:"token_hash,expires_at,mustafa_customers(id,name,phone)",limit:"0"})
    ]);
    return {products:data.products.length,categories:data.categories.length,revision:data.revision};

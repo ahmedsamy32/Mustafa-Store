@@ -44,7 +44,7 @@ const sessionCookie=(process.env.NODE_ENV==="production"?"__Host-mustafa-custome
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
  mustafa_products:initial.products.map((p,i)=>({...p,position:100-i})),
- mustafa_orders:[],mustafa_customers:[],mustafa_customer_sessions:[]
+ mustafa_orders:[],mustafa_customers:[],mustafa_customer_sessions:[],mustafa_wishlist:[]
 };
 const state=initial, byId=id=>tables.mustafa_orders.find(o=>o.id===id);
 let failure="";
@@ -157,7 +157,15 @@ Object.assign(mocked,{PAYMOB_INTEGRATION_ID:"555",PAYMOB_SECRET_KEY:"example",PA
 assert.equal((await admin.POST(make({type:"settings",value:updated,revision:1},true))).status,409);
 assert.equal((await admin.POST(make({type:"settings",value:{...updated,cards:true},revision:2},true))).status,200);
 const card={...body,id:crypto.randomUUID(),method:"card",revision:3,customer:{...body.customer,email:"customer@example.test"}};
-const pay=await (await orders.POST(make(card))).json();
+const cardResponse=await orders.POST(make(card));
+const marker=cardResponse.headers.get("set-cookie");
+assert.match(marker,/HttpOnly/);
+assert.ok(!marker.includes(card.id));
+const paymentCookie=sessionCookie+"; "+marker.split(";")[0];
+const tracking=(id,cookie)=>orders.GET(new Request("https://shop.test/api/orders?id="+id,{headers:{cookie}}));
+const pay=await cardResponse.json();
+assert.equal((await tracking(card.id,"")).status,401);
+assert.equal((await (await tracking(card.id,paymentCookie)).json()).paidCart,undefined);
 assert.equal(new URL(pay.url).hostname,"accept.paymob.com");
 assert.equal((await byId(card.id)).payment,"pending");
 const payload={type:"TRANSACTION",obj:{amount_cents:70000,created_at:"today",currency:"EGP",error_occured:false,has_parent_transaction:false,id:191,integration_id:555,is_3d_secure:true,is_auth:false,is_capture:false,is_refunded:false,is_standalone_payment:true,is_voided:false,order:{id:22},owner:42,pending:false,source_data:{pan:"0000",sub_type:"Visa",type:"card"},success:true}};
@@ -166,7 +174,10 @@ assert.equal((await webhook.POST(make(payload,false,"?hmac=wrong"))).status,403)
 assert.equal((await byId(card.id)).payment,"pending");
 assert.equal((await webhook.POST(make(payload,false,"?hmac="+digest))).status,200);
 assert.equal((await byId(card.id)).payment,"paid");
-const receipt=await (await orders.GET(new Request("https://shop.test/api/orders?id="+card.id))).json();
+const paidStatus=await tracking(card.id,paymentCookie);
+assert.match(paidStatus.headers.get("set-cookie"),/Max-Age=0/);
+assert.deepEqual((await paidStatus.json()).paidCart,[{id:"gold-0",count:2}]);
+const receipt=await (await tracking(card.id,sessionCookie)).json();
 assert.equal(receipt.payment,"paid");
 assert.deepEqual(Object.keys(receipt).sort(),["id","method","order_number","payment","status","total"]);
 assert.equal((await admin.POST(make({type:"order",id:card.id,status:"confirmed",paid:false},true))).status,200);
@@ -392,7 +403,7 @@ const paused=await currentShop(),previousCount=tables.mustafa_orders.length;
 assert.equal(paused.settings.ordersOpen,false);
 assert.equal((await place({total:655,revision:paused.revision})).status,409);
 assert.equal(tables.mustafa_orders.length,previousCount);
-assert.equal((await orders.GET(new Request("https://shop.test/api/orders?id="+body.id))).status,200);
+assert.equal((await tracking(body.id,sessionCookie)).status,200);
 console.log("PASS | storefront identity, disabled delivery, server subtotal threshold, separate COD fee, paused orders and tracking");
 delete process.env.VERCEL;
 delete mocked.SUPABASE_SECRET_KEY;

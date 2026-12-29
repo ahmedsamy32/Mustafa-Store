@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {OrderProduct} from "./ui";
 import {ChevronDown,Eye,EyeOff,Heart,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 import {digits,methods,mobile,money,payments,phone,request,states,type CustomerOrder,type CustomerProfile} from "@/lib/catalog";
@@ -12,10 +12,23 @@ export function useCustomer(){
  const [restoring,loading]=useState(true),[unavailable,fail]=useState(false);
  const [attempt,retry]=useState(0);
  const version=useRef(0);
- function change(next:Profile){
+ const [expires,setExpires]=useState(0);
+ useEffect(()=>{
+  if(!expires)return;
+  const timer=window.setTimeout(()=>{
+   version.current++;
+   setCustomer(null);setExpires(0);
+  },Math.max(0,expires-Date.now()));
+  return ()=>window.clearTimeout(timer);
+ },[expires]);
+ const channel=useRef<BroadcastChannel|null>(null);
+ const change=useCallback((next:Profile)=>{
   version.current++;
   setCustomer(next);loading(false);fail(false);
- }
+  setExpires(next?Date.now()+7*24*60*60*1000:0);
+  // Only signal a session change. Never send customer details between tabs.
+  channel.current?.postMessage("session");
+ },[]);
  useEffect(()=>{
   async function restore(){
    if(document.hidden)return;
@@ -24,20 +37,32 @@ export function useCustomer(){
     const result=await request("customer");
     if(current===version.current){
      setCustomer(result.customer);
+     setExpires(result.customer&&Number.isFinite(result.remaining)?Date.now()+result.remaining:0);
      fail(false);
     }
    }catch{
-    if(current===version.current)fail(true);
+    if(current===version.current){setCustomer(null);setExpires(0);fail(true)}
    }finally{
     if(current===version.current)loading(false);
    }
   }
+  function invalidate(){
+   version.current++;
+   setCustomer(null);setExpires(0);loading(true);
+  }
+  if(typeof BroadcastChannel!=="undefined"){
+   channel.current=new BroadcastChannel("mustafa-session");
+   channel.current.onmessage=()=>{invalidate();restore()};
+  }
   restore();
   const onShow=(e:PageTransitionEvent)=>{if(e.persisted)restore()};
+  window.addEventListener("pagehide",invalidate);
   window.addEventListener("pageshow",onShow);
   document.addEventListener("visibilitychange",restore);
   return ()=>{
    version.current++;
+   channel.current?.close();channel.current=null;
+   window.removeEventListener("pagehide",invalidate);
    window.removeEventListener("pageshow",onShow);
    document.removeEventListener("visibilitychange",restore);
   };

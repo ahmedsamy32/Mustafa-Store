@@ -31,6 +31,24 @@ function sessionHash(req:Request){
  return token&&/^[0-9a-f]{64}$/.test(token)?digest(token):null;
 }
 
+
+// Only a matching, paid card checkout may clear the cart. The cookie contains
+// no order identifier and is bound to the customer's current session.
+const paymentCookie=production?"__Host-mustafa-payment":"mustafa-payment-dev";
+function marker(req:Request,id:string){
+ return digest(sessionHash(req)+":"+id);
+}
+export function pendingPayment(req:Request,id:string){
+ const expected=paymentCookie+"="+marker(req,id);
+ return req.headers.get("cookie")?.split(";").some(value=>value.trim()===expected);
+}
+export function paymentResponse(response:Response,req?:Request,id?:string){
+ const value=req&&id?marker(req,id):"";
+ response.headers.append("Set-Cookie",paymentCookie+"="+value+"; Path=/; Max-Age="+(value?3600:0)+
+  "; HttpOnly; SameSite=Lax"+(production?"; Secure":""));
+ return response;
+}
+
 export async function customerFor(req:Request){
  const hash=sessionHash(req);
  return hash?db.customerSession(hash):null;
