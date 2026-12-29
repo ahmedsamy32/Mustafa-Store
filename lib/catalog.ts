@@ -55,7 +55,7 @@ export type Method = keyof typeof methods;
 export const states = { new:"جديد",confirmed:"مؤكد",sent:"خرج للشحن",delivered:"تم التسليم",cancelled:"ملغي" };
 export const payments = {pending:"بانتظار الدفع", review:"بانتظار مراجعة التحويل",paid:"مدفوع",failed:"لم يكتمل الدفع",reversed:"استرداد أو إلغاء بنكي"};
 export type Product = {details?:import("./products").Details;id:string; name:string; description:string; price:number; old:number; category:number; photo:string; recent:boolean; shown:boolean}
-export type Settings = {logo?:string;social?:Partial<Record<Network,string>>;disabledRegions?:string[];
+export type Settings = {heroSlides?:import("./hero").HeroSlide[];logo?:string;social?:Partial<Record<Network,string>>;disabledRegions?:string[];
  ordersOpen?:boolean;freeShippingFrom?:number|null;shippingRates?:Record<string,number>;codFee?:number;whatsappTemplate?:string;name:string; whatsapp:string; shipping:number; instapay:string; cash:string; cards:boolean};
 export type Store = {orderPhotos?:Record<string,string>; categories:Category[]; settings:Settings; products:Product[]; revision:number; cardReady:boolean; owner:boolean};
 export type CustomerProfile={name:string;phone:string};

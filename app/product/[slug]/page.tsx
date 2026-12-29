@@ -1,13 +1,13 @@
 import {cache} from "react";
 import {notFound} from "next/navigation";
-import {getStore} from "@/lib/backend";
+import {pageStore} from "../../page-settings";
 import {slugOf} from "@/lib/products";
 import Storefront from "../../Storefront";
 
 export const dynamic="force-dynamic";
 type Props={params:Promise<{slug:string}>};
 const lookup=cache(async(slug:string)=>{
- const store=await getStore();
+ const store=await pageStore();
  const products=store.products.filter(p=>p.shown);
  let decoded:string;
  try{decoded=decodeURIComponent(slug).normalize("NFC")}catch{notFound()}

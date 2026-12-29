@@ -1,4 +1,5 @@
 import {z} from "zod";
+import {heroImageAllowed,heroLinkAllowed} from "./hero.ts";
 import {sellable,type Details} from "./products.ts";
 import {categoryImageAllowed,visibleCategories,governorates,networkKeys,validSocial} from "./catalog.ts";
 import type {Category,CustomerOrder,CustomerProfile,Order,Product,Settings} from "./catalog";
@@ -9,6 +10,14 @@ type Query=Record<string,string>;
 const productFields="id,name,category,price,old,photo,description,recent,shown,details";
 const statusFields="id,order_number,method,status,payment,total";
 const orderFields=statusFields+",created,customer,items,shipping,cod_fee,reference";
+const heroSlide=z.object({
+ image:z.string().trim().max(2048).refine(value=>!value||heroImageAllowed(value)),
+ title:z.string().trim().min(1).max(100),
+ subtitle:z.string().trim().max(200),
+ cta:z.string().trim().max(60),
+ href:z.string().trim().max(2048).refine(value=>!value||heroLinkAllowed(value))
+}).strict().refine(value=>Boolean(value.cta)===Boolean(value.href));
+export const heroSlidesSchema=z.array(heroSlide).max(12);
 export const storePreferences={
  logo:z.string().regex(/^(?:\/api\/image\/[a-f0-9-]{36})?$/).optional(),
  social:z.record(z.enum(networkKeys),z.string().trim().max(500))
@@ -44,14 +53,15 @@ function linkedCategories(value:unknown){
 }
 const inventorySchema=z.record(z.number().int().nonnegative().max(9999999));
 const settingsRow=z.object({
+ hero_slides:heroSlidesSchema.catch([]),
  revision:z.number().int().positive(),
  data:settingsSchema.extend({whatsappTemplate:z.string().optional(),checkoutRevision:z.number().int().positive().optional(),inventory:inventorySchema.optional(),categories:categoryList.optional(),nextCategoryId:categoryId.optional()}).passthrough()
 });
 function unpack(record:unknown,entries:Category[]){
- const {data,revision}=settingsRow.parse(record);
+ const {data,revision,hero_slides:heroSlides}=settingsRow.parse(record);
  const categories=categoryList.parse(entries).sort((a,b)=>(a.sort??a.id)-(b.sort??b.id)||a.id-b.id);
  const nextCategoryId=categories.reduce((next,c)=>Math.max(next,c.id+1),data.nextCategoryId??0);
- const settings={...settingsSchema.parse(data),whatsappTemplate:data.whatsappTemplate};
+ const settings={...settingsSchema.parse(data),heroSlides,whatsappTemplate:data.whatsappTemplate};
  return {data,revision,nextCategoryId,publicData:{settings,categories,revision}};
 }
 const productRow=z.object({
@@ -117,7 +127,7 @@ export function database(config:Config){
  async function readSettings(){
   // Join on settings_id so the revision and the category tree share a snapshot.
   const row=one(await rows<{mustafa_categories:unknown}>("mustafa_settings",{id:"eq.1",
-   select:"revision,data,mustafa_categories(id,legacy_id,name,slug,parent_id,sort_order,is_active,image_url,description,is_featured)"}));
+   select:"revision,data,hero_slides,mustafa_categories(id,legacy_id,name,slug,parent_id,sort_order,is_active,image_url,description,is_featured)"}));
   if(!row)throw new DatabaseError(502,"MISSING_SETTINGS");
   return unpack(row,linkedCategories(row.mustafa_categories));
  }
@@ -128,17 +138,19 @@ export function database(config:Config){
   const items=all.filter(p=>!p.details?.archived&&(admin||allowed.has(p.category)));
   // Older orders have no snapshot. Keep archived photos available to the owner only.
   const photos=admin?{orderPhotos:Object.fromEntries(all.map(p=>[p.id,p.photo]))}:{};
-  const settings=admin?current.publicData.settings:settingsSchema.parse(current.data);
+  const settings=admin?current.publicData.settings:{...settingsSchema.parse(current.data),heroSlides:current.publicData.settings.heroSlides};
   return {categories,settings,...photos,revision:current.data.checkoutRevision??current.revision,products:admin?items:items.map(p=>sellable(p,current.data.inventory?.[p.id]))};
  }
  async function saveSettings(current:ReturnType<typeof unpack>,changes:Settings|{categories:Category[];nextCategoryId:number}|{inventory:Record<string,number>}){
   const {revision,data}=current;
-  const next={...data,...changes};
+  // Keep presentation data in its own column. Other writers must leave it intact.
+  const {heroSlides,...fields}={heroSlides:undefined,...changes};
+  const next={...data,...fields};
   // A private stock count must not invalidate a customer's open checkout.
   if("inventory" in changes)next.checkoutRevision=data.checkoutRevision??revision;
   else delete next.checkoutRevision;
-  const row=one(await rows("mustafa_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data"},
-   "PATCH",{data:next,revision:revision+1}));
+  const row=one(await rows("mustafa_settings",{id:"eq.1",revision:"eq."+revision,select:"revision,data,hero_slides"},
+   "PATCH",{data:next,revision:revision+1,...(heroSlides===undefined?{}:{hero_slides:heroSlides})}));
   if(!row)return null;
   if("categories" in changes){
    // Read back the joined table after its AFTER UPDATE trigger completes.
@@ -153,7 +165,10 @@ export function database(config:Config){
    }))throw new DatabaseError(502,"UNCONFIRMED_CATEGORY");
    return confirmed.publicData;
   }
-  return unpack(row,current.publicData.categories).publicData;
+  const saved=unpack(row,current.publicData.categories).publicData;
+  if(heroSlides!==undefined&&JSON.stringify(saved.settings.heroSlides)!==JSON.stringify(heroSlides))
+   throw new DatabaseError(502,"UNCONFIRMED_SLIDES");
+  return saved;
  }
  async function categoryInUse(id:number){
   // Include hidden products as well.

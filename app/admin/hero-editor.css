@@ -1,0 +1,57 @@
+.hero-edit,.hero-edit-fields,.hero-edit-media{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;align-content:start}
+.hero-edit-head,.hero-edit-tools,.hero-edit-upload,.hero-edit button,.hero-edit-head h4{display:flex;align-items:center;gap:8px}
+.hero-edit-head,.hero-edit-tools,.hero-edit-upload{flex-wrap:wrap}
+.hero-edit-head{justify-content:space-between}
+.hero-edit-head h4,.hero-edit button{color:var(--wine)}
+.hero-edit-head h4 small{border-radius:16px;background:var(--pale);padding:1px 9px;font-size:.77rem}
+.hero-edit button{font-size:.85rem;font-weight:600;gap:5px;min-height:36px}
+.hero-edit button.hero-edit-add{background:var(--wine);color:white;padding:6px 13px;border-radius:10px}
+.hero-edit-add:not(:disabled):hover{background:var(--deep)}
+.hero-edit-tabs{display:flex;min-width:0;gap:8px;overflow-x:auto;padding:4px;scrollbar-width:thin;scrollbar-color:#ceabb7 transparent}
+.hero-edit-tabs button{flex:1 0 146px;min-width:0;border:1px solid var(--prefs-border);border-radius:12px;gap:10px;padding:7px;background:#fff;color:var(--ink)}
+.hero-edit-tabs button[aria-pressed=true]{border-color:var(--wine);background:var(--prefs-paper);box-shadow:0 0 0 1px var(--wine);color:var(--wine)}
+.hero-edit-tabs img{flex:none;width:56px;height:45px;border-radius:7px;object-position:18% center}
+.hero-edit-tabs button span{min-width:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.hero-edit-tabs strong,.hero-edit-preview bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero-edit-tabs strong{font-size:.9rem}
+.hero-edit-tabs small{font-size:.75rem}
+.hero-edit-tools{margin-top:-6px}
+.hero-edit-tools button,.hero-edit-upload button{border:1px solid var(--prefs-border);background:white;border-radius:9px;padding:4px 11px}
+.hero-edit-tools .hero-edit-delete{margin-inline-start:auto;color:#a01b36}
+.hero-edit-tools button:not(:disabled):hover,.hero-edit-upload button:hover,.hero-edit-tabs button:hover{background:var(--prefs-paper);border-color:#ad627c}
+.hero-edit-pane{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:22px;padding-top:18px;border-top:1px solid var(--prefs-border)}
+.hero-edit-preview{position:relative;isolation:isolate;width:100%;min-width:0;container-type:inline-size;min-height:145px;aspect-ratio:2.6;overflow:hidden;background:var(--pale);border-radius:13px;color:var(--deep)}
+.hero-edit-preview img,.hero-edit-preview:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.hero-edit-preview img{object-position:38% center}
+.hero-edit-preview:after{content:"";z-index:-1;background:linear-gradient(to left,#fcf1f2ed,#fcf1f2a1 46%,transparent 70%)}
+.hero-edit-preview>div{width:50%;position:absolute;top:50%;right:2%;transform:translateY(-50%);display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:4px}
+.hero-edit-preview strong,.hero-edit-preview span:not(.hero-edit-broken){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;max-width:100%;line-height:1.5}
+.hero-edit-preview strong{font-size:clamp(14px,4.5cqw,22px)}
+.hero-edit-preview span:not(.hero-edit-broken){font-size:clamp(11px,2.7cqw,14px)}
+.hero-edit-preview b{display:flex;align-items:center;gap:5px;max-width:100%;padding:3px 10px;background:var(--wine);border-radius:6px;color:white;font-size:clamp(10px,2.6cqw,13px)}
+.hero-edit-broken{position:absolute;bottom:0;inset-inline:0;z-index:1;color:white;background:#56142bec;text-align:center;padding:4px 8px;font-size:.76rem}
+.hero-edit-upload input[type=file]{display:none}
+.hero-edit .error{font-size:.84rem;margin:0;padding:8px 11px}
+.hero-edit label+small{margin-top:-8px}
+.hero-edit small.hero-edit-hint{color:#964511}
+.hero-edit input[aria-invalid=true]{border-color:#b42c45}
+@media(max-width:1000px){
+ .hero-edit-pane{gap:15px}
+}
+@media(max-width:870px){
+ .hero-edit-pane{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:490px){
+ .hero-edit{gap:12px}
+ .hero-edit-tabs button{flex-basis:134px;gap:7px}
+ .hero-edit-tabs img{width:40px;height:40px}
+ .hero-edit-tabs strong{font-size:.83rem}
+ .hero-edit-head{gap:6px}
+ .hero-edit-head h4{gap:5px;font-size:.87rem}
+ .hero-edit-head h4 small{font-size:.73rem;padding-inline:6px}
+ .hero-edit-tools,.hero-edit-upload{gap:5px}
+ .hero-edit button{font-size:.78rem;min-height:38px}
+ .hero-edit button.hero-edit-add,.hero-edit-tools button,.hero-edit-upload button{padding-inline:8px}
+ .hero-edit-tools button{gap:3px}
+ .hero-edit-preview{min-height:136px;aspect-ratio:2.3}
+}

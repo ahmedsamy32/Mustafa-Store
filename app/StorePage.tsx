@@ -1,9 +1,9 @@
 import {notFound} from "next/navigation";
-import {getStore} from "@/lib/backend";
+import {pageStore} from "./page-settings";
 import Storefront,{type View} from "./Storefront";
 
 export default async function StorePage({view,categoryId,categorySlug,term}:{view:View;categoryId?:number;categorySlug?:string;term?:string}){
- const store=await getStore().catch(()=>null);
+ const store=await pageStore().catch(()=>null);
  if(categorySlug!==undefined){
   if(!store)throw new Error("Catalog unavailable");
   categoryId=store.categories.find(c=>c.slug===categorySlug)?.id;

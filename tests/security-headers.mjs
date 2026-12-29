@@ -43,6 +43,10 @@ try{
   console.log(path, scripts.length, "scripts, nonces missing:",missing.length);
   assert.equal(missing.length,0);
   assert.ok(html.includes('dir="rtl"'));
+  for(const rel of ["icon","apple-touch-icon"]){
+   const links=html.match(/<link\b[^>]*>/g)??[];
+   assert.ok(links.some(link=>link.includes('rel="'+rel+'"')&&link.includes('href="/favicon.svg"')),path+" "+rel);
+  }
  }
  const guard=await read("/api/admin");
  assert.equal(guard.status,403);

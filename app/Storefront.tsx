@@ -8,11 +8,9 @@ import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
 
-const slides=[
- {image:"hero",title:"أناقتكِ في التفاصيل",subtitle:"اكتشفي إكسسوارات تكمّل إطلالتكِ كل يوم",cta:"تسوّقي الآن",term:""},
- {image:"feature-0",title:"نعومة اللؤلؤ",subtitle:"سلاسل وأقراط بلمسة لؤلؤية رقيقة",cta:"اكتشفي التشكيلة",term:"لؤلؤ"},
- {image:"feature-1",title:"خواتم بطابعكِ",subtitle:"اختاري بين الخطوط الجريئة والتصاميم الناعمة",cta:"تسوّقي الخواتم",term:"خاتم"}
-];
+import {HeroBanner} from "./HeroBanner";
+import {setIcons,subscribeAppearance} from "./StoreAppearance";
+
 export type View="home"|"all"|"new"|"sale"|"account";
 type Panel="menu"|"search"|"likes"|"detail"|"bag"|"checkout"|"success"|"status"|"help"|"";
 const navigation:[View,string][]=[["home","الرئيسية"],["all","كل المنتجات"],["new","وصل حديثًا"],["sale","العروض"]];
@@ -55,8 +53,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   open(current=>current==="status"||current==="success"?"":current);
  },[customer?.phone]);
  const [sort,sortBy]=useState("default"),[query,search]=useState("");
- const [slide,move]=useState(0),[detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
- const menu=useRef<HTMLDivElement>(null),touch=useRef(0);
+ const [detail,select]=useState<Product|null>(null),[howMany,amount]=useState(1);
+ const menu=useRef<HTMLDivElement>(null);
+ useEffect(()=>subscribeAppearance(appearance=>{
+  setShop(previous=>({...previous,settings:{...previous.settings,...appearance}}));
+ }),[]);
  const {settings:s,products,categories}=shop;
  const paused=s.ordersOpen===false||s.disabledRegions?.length===governorates.length;
  const names=new Map(categories.map(c=>[c.id,c.name]));
@@ -90,7 +91,6 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   return <a className="category-link" key={c.id} href={categoryPath(c.id,c.slug)}>{cover(c)}{c.name}</a>;
  }
  const heading=term?"نتائج البحث عن «"+term+"»":categoryId!==undefined?(category??(loaded?"القسم غير موجود":"جارٍ تحميل القسم…")):view==="home"?"مختارات لكِ":titleOf(view);
- const current=slides[slide];
  const single=products.find(p=>p.id===productId);
  const [photoIndex,choosePhoto]=useState(0),[choice,chooseVariant]=useState("");
  const items=products.flatMap(p=>p.details?.variants?.length?p.details.variants.map(v=>variantItem(p,v)):[p]).filter(p=>cart[p.id]>0);
@@ -104,7 +104,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  },[updateCart]);
  function refresh(){
   fail(false);
-  request("shop").then(data=>{setShop(data);ready(true)}).catch(()=>fail(true));
+  request("shop").then(data=>{setShop(data);setIcons(data.settings.logo);ready(true)}).catch(()=>fail(true));
  }
  useEffect(()=>{
   if(!start)refresh();
@@ -223,14 +223,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  </div></header>
  {paused&&<div className="store-pause" role="status">استقبال الطلبات متوقف مؤقتًا. يمكنكِ تصفّح المنتجات ومتابعة طلباتك السابقة.</div>}
  <main>
- {view==="home"&&<section className={"hero slide-"+slide} aria-label="تشكيلات المتجر" onTouchStart={e=>{touch.current=e.touches[0].clientX}} onTouchEnd={e=>{const shift=e.changedTouches[0].clientX-touch.current;if(Math.abs(shift)>65)move((slide+(shift>0?1:2))%3)}}>
- <img className="hero-image" src={"/images/"+current.image+".webp"} alt="" key={current.image} fetchPriority="high"/>
- <div className="hero-copy" key={slide} aria-live="polite">
- <h1>{current.title}</h1><p>{current.subtitle}</p>
- <button className="primary cta" onClick={()=>go("all",current.term)}>{current.cta}<ShoppingBag size={20}/></button>
- </div>
- <div className="dots">{slides.map((b,i)=><button aria-label={b.title} className={i===slide?"current":""} key={i} onClick={()=>move(i)} aria-current={i===slide}><span/></button>)}</div>
- </section>}
+ {view==="home"&&<HeroBanner slides={s.heroSlides}/>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
  {view==="home"&&categories.length>0&&<section className="wrap categories"><div className="section-head"><h2>تسوّقي حسب القسم</h2><a className="all-link" href="/products">عرض الكل</a></div>
  <div className="cat-grid">{homeCategories.map(c=>

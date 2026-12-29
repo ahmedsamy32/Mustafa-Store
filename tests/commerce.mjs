@@ -405,6 +405,34 @@ assert.equal((await place({total:655,revision:paused.revision})).status,409);
 assert.equal(tables.mustafa_orders.length,previousCount);
 assert.equal((await tracking(body.id,sessionCookie)).status,200);
 console.log("PASS | storefront identity, disabled delivery, server subtotal threshold, separate COD fee, paused orders and tracking");
+
+const slide={image:"/images/hero.webp",title:"عروض اليوم",subtitle:"تشكيلة جديدة",cta:"تسوّقي الآن",href:"/products?view=sale"};
+const secondSlide={...slide,image:"https://images.example.test/banner.png",title:"اختياراتنا",cta:"",href:""};
+const saveSlides=heroSlides=>modify({type:"settings",value:{...prefs,heroSlides}});
+const settingsRow=tables.mustafa_settings[0];
+assert.deepEqual(paused.settings.heroSlides,[]);
+const beforeInvalid=settingsRow.revision;
+for(const patch of [
+ {image:"javascript:alert(1)"},{image:"https://user:pass@example.test/img"},
+ {title:"  "},{cta:""},{href:""},{href:"javascript:alert(1)"},{href:"//example.test"},
+ {href:"/\\example.test"},{href:"http://example.test"}
+])assert.equal((await saveSlides([{...slide,...patch}])).status,400);
+assert.equal((await saveSlides(Array(13).fill(slide))).status,400);
+assert.equal(settingsRow.revision,beforeInvalid);
+assert.equal((await saveSlides([slide,secondSlide])).status,200);
+assert.deepEqual(settingsRow.hero_slides,[slide,secondSlide]);
+assert.equal(settingsRow.data.heroSlides,undefined);
+assert.deepEqual((await currentShop()).settings.heroSlides,[slide,secondSlide]);
+assert.equal((await modify({type:"settings",value:prefs})).status,200);
+assert.deepEqual(settingsRow.hero_slides,[slide,secondSlide]);
+assert.equal((await saveSlides([secondSlide,slide])).status,200);
+const reordered=(await currentShop()).settings;
+assert.deepEqual(reordered.heroSlides,[secondSlide,slide]);
+assert.equal(reordered.logo,prefs.logo);
+assert.equal(reordered.whatsappTemplate,undefined);
+assert.equal((await saveSlides([])).status,200);
+assert.deepEqual((await currentShop()).settings.heroSlides,[]);
+console.log("PASS | hero slide validation, persistence, ordering, clearing and compatibility with other settings updates");
 delete process.env.VERCEL;
 delete mocked.SUPABASE_SECRET_KEY;
 assert.equal((await orders.POST(make(testOrder))).status,503);

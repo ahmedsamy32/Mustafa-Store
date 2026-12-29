@@ -1,14 +1,18 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {X,CheckCircle2,CreditCard,ImagePlus,MessageCircle,RotateCcw,Save,Search,ShieldCheck,Store as Shop,Trash2,Truck} from "lucide-react";
+import {GalleryHorizontal, X,CheckCircle2,CreditCard,ImagePlus,MessageCircle,RotateCcw,Save,Search,ShieldCheck,Store as Shop,Trash2,Truck} from "lucide-react";
 import {digits,governorates,mobile,networkKeys,networks,normalize,request,validSocial,type Settings,type Store} from "@/lib/catalog";
 import {defaultMessage,orderMessage} from "@/lib/order-tools";
 import {AdminAccount} from "./AdminAccount";
 import {upload} from "./upload-image";
+import {HeroEditor} from "./HeroEditor";
+import {heroImageAllowed,heroLinkAllowed} from "@/lib/hero";
+import {publishAppearance} from "../StoreAppearance";
 import "./settings.css";
 
 const sections=[
  {id:"brand",label:"الهوية",title:"بيانات المتجر والهوية",icon:Shop},
+ {id:"hero",label:"واجهة المتجر",title:"شرائح البانر الرئيسي",icon:GalleryHorizontal},
  {id:"shipping",label:"الشحن",title:"الشحن والتوصيل",icon:Truck},
  {id:"payment",label:"الدفع",title:"الدفع والتحويلات",icon:CreditCard},
  {id:"message",label:"واتساب",title:"قالب رسالة واتساب",icon:MessageCircle},
@@ -17,7 +21,7 @@ const sections=[
 type Tab=typeof sections[number]["id"];
 type Props={store:Store;onEdit:(changed:boolean)=>void;auth:boolean;busy:boolean;pending:(b:boolean)=>void;updated:(next:Pick<Store,"settings"|"revision"|"categories">)=>void};
 function snapshot(s:Settings){
- return {name:s.name,whatsapp:s.whatsapp,logo:s.logo??"",
+ return {name:s.name,whatsapp:s.whatsapp,logo:s.logo??"",heroSlides:s.heroSlides??[],
   social:Object.fromEntries(networkKeys.map(k=>[k,s.social?.[k]??""])),
   shipping:String(s.shipping),free:String(s.freeShippingFrom??""),fee:String(s.codFee??0),
   regions:governorates.map(name=>({name,rate:String(s.shippingRates?.[name]??""),enabled:!s.disabledRegions?.includes(name)})),
@@ -96,6 +100,13 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
   if(!form.name.trim())return invalid("brand","أدخل اسم المتجر.");
   if(form.whatsapp&&!mobile.test(form.whatsapp))return invalid("brand","أدخل رقم واتساب مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015.");
   for(const key of networkKeys)if(!validSocial(key,form.social[key].trim()))return invalid("brand","راجع رابط "+networks[key]+" واستخدم https://");
+  for(const [i,slide] of form.heroSlides.entries()){
+   const prefix="الشريحة "+(i+1)+"، ";
+   if(!slide.title.trim())return invalid("hero",prefix+"أدخل العنوان الرئيسي.");
+   if(slide.image.trim()&&!heroImageAllowed(slide.image.trim()))return invalid("hero",prefix+"ارفع صورة أو أدخل رابط صورة آمنًا.");
+   if(Boolean(slide.cta.trim())!==Boolean(slide.href.trim()))return invalid("hero",prefix+"أدخل نص الزر ورابطه معًا أو اتركهما فارغين.");
+   if(slide.href.trim()&&!heroLinkAllowed(slide.href.trim()))return invalid("hero",prefix+"استخدم مسارًا داخل المتجر يبدأ بـ / أو رابط HTTPS.");
+  }
   if(!amountOK(form.shipping))return invalid("shipping","أدخل قيمة شحن صحيحة من 0 إلى 5000 جنيه.");
   if(form.free&&(!amountOK(form.free,1000000)||!Number(form.free)))return invalid("shipping","حد الشحن المجاني من 1 إلى 1000000 جنيه أو اتركه فارغًا.");
   const bad=form.regions.find(r=>r.rate!==""&&!amountOK(r.rate));
@@ -106,7 +117,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
   pending(true);fail("");
   try{
    const value:Settings={
-    name:form.name.trim(),whatsapp:form.whatsapp,logo:file?await upload(file):form.logo,
+    name:form.name.trim(),whatsapp:form.whatsapp,logo:file?await upload(file):form.logo,heroSlides:form.heroSlides,
     social:Object.fromEntries(networkKeys.map(k=>[k,form.social[k].trim()]).filter(([,v])=>v)),
     shipping:Number(form.shipping),freeShippingFrom:form.free?Number(form.free):null,
     shippingRates:Object.fromEntries(form.regions.filter(r=>r.rate!=="").map(r=>[r.name,Number(r.rate)])),
@@ -117,6 +128,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
    const result=await request("admin",{type:"settings",value,revision:store.revision});
    if(!result.settings||result.revision!==store.revision+1)throw new Error("تعذّر تأكيد حفظ الإعدادات. حدّث الصفحة للتحقق.");
    updated(result);set(snapshot(result.settings));pick(undefined);notify("تم حفظ إعدادات المتجر.");
+   publishAppearance(result.settings.logo);
   }catch(e){fail((e as Error).message)}finally{pending(false)}
  }
  return <section className={"preferences"+(dirty&&!account?" modified":"")} aria-label="إعدادات المتجر">
@@ -128,6 +140,7 @@ export default function StoreSettings({store,auth,busy,pending,updated,onEdit}:P
    <div className="prefs-heading"><section.icon size={20}/><h3>{section.title}</h3></div>
    {account?(auth?<AdminAccount busy={busy} pending={pending} success={notify}/>:<p className="prefs-help">يُدار الحساب عبر بوابة تسجيل الدخول. تعديل بيانات المالك متاح عند تفعيل Supabase Auth.</p>):
    <fieldset disabled={busy} className="prefs-body">
+    {tab==="hero"&&<HeroEditor slides={form.heroSlides} onChange={heroSlides=>patch({heroSlides})} busy={busy} onUploading={pending}/>}
     {tab==="brand"&&<>
      <div className="prefs-brand">
       <div className="prefs-logo">{preview||form.logo?<img src={preview||form.logo} alt="معاينة شعار المتجر"/>:<Shop size={27}/>}</div>

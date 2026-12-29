@@ -93,7 +93,7 @@
 }
 @media(max-width:760px){
  .preferences{grid-template-columns:minmax(0,1fr)}
- .prefs-nav{position:static;grid-template-columns:repeat(5,minmax(0,1fr));padding:4px;gap:3px;border-radius:13px}
+ .prefs-nav{position:static;grid-template-columns:repeat(6,minmax(0,1fr));padding:4px;gap:3px;border-radius:13px}
  .prefs-nav button{flex-direction:column;gap:3px;font-size:.81rem;padding:8px 0;border-radius:9px}
  .prefs-heading{margin-bottom:14px;padding-block:13px}
  .prefs-heading h3{font-size:1.03rem}
@@ -104,7 +104,9 @@
 }
 @media(max-width:535px){
  .prefs-pair{grid-template-columns:minmax(0,1fr);gap:13px}
- .prefs-nav button{font-size:clamp(.7rem,3vw,.81rem)}
+ .prefs-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .prefs-nav button{font-size:.8rem;flex-direction:row;gap:5px;justify-content:center}
+ .prefs-nav button svg{width:16px}
  .prefs-region-title,.account-mail{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
  .prefs-region-title>div{width:100%}
  .prefs-region-title h4{font-size:.93rem}

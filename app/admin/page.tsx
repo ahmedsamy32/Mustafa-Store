@@ -2,6 +2,7 @@
 import {useState,useEffect} from "react";
 import {Package,ShoppingBag,Settings2,LayoutGrid,RefreshCw,LockKeyhole,Eye,EyeOff} from "lucide-react";
 import {Brand} from "../ui";
+import {setIcons} from "../StoreAppearance";
 import {storeName,request,numberOf,type Order,type Store} from "@/lib/catalog";
 import {Overview} from "./Overview";
 import {Orders} from "./Orders";
@@ -87,6 +88,7 @@ export default function Admin(){
   }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{reload()},[]);
+ useEffect(()=>{if(store)setIcons(store.settings.logo)},[store?.settings.logo]);
  useEffect(()=>{document.title="لوحة إدارة المتجر | "+(store?.settings.name??storeName)},[store?.settings.name]);
  if(!store){
   if(mode&&!error)return <Login mode={mode} onLogin={()=>reload()}/>;
