@@ -10,13 +10,14 @@ export function proxy(request:NextRequest){
  headers.delete("x-nonce");
  let policy="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
  if(page && production){
+  const path=request.nextUrl.pathname;
+  const categoryImages=path==="/"||path==="/admin"||path==="/products"||path.startsWith("/category/");
   const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))));
   policy=[
    "default-src 'self'",
    "script-src 'self' 'nonce-"+nonce+"' 'strict-dynamic'",
    "style-src 'self' 'nonce-"+nonce+"'",
-   // Only the landing page and owner editor display linked category artwork.
-   "img-src 'self' data: blob:"+(["/","/admin"].includes(request.nextUrl.pathname)?" https:":""),
+   "img-src 'self' data: blob:"+(categoryImages?" https:":""),
    "font-src 'self'",
    "connect-src 'self'",
    "object-src 'none'",

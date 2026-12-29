@@ -14,6 +14,25 @@ registerHooks({
   return next(specifier,context);
  }
 });
+// Covers use the same visible catalog as the storefront, including parent category pages.
+const {categoryCovers}=await import("../lib/catalog.ts");
+const covers=categoryCovers([
+ {id:0,name:"Parent",image:"https://images.example.test/header.webp"},
+ {id:1,name:"Child",parent:0},{id:2,name:"Hidden",parent:0,active:false},
+ {id:3,name:"Empty",image:"http://invalid.test/cover.webp"}
+],[
+ {...initial.products[0],category:1,shown:false},
+ {...initial.products[1],category:2},
+ {...initial.products[2],category:1},
+ {...initial.products[2],category:1},
+ {...initial.products[3],category:0}
+]);
+assert.deepEqual(covers.get(0),["https://images.example.test/header.webp","/images/gold-4.webp","/images/chic-1.webp"]);
+assert.deepEqual(covers.get(1),["/images/gold-4.webp"]);
+assert.equal(covers.has(2),false);
+assert.deepEqual(covers.get(3),[]);
+console.log("PASS | category cover priority, hidden products, nested categories, invalid links and fallback order");
+
 const shop=await import("../app/api/shop/route.ts");
 const admin=await import("../app/api/admin/route.ts");
 const orders=await import("../app/api/orders/route.ts");

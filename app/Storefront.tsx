@@ -1,8 +1,8 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {CustomerAccount,useCustomer} from "./CustomerAccount";
-import {UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
-import {categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
+import {LayoutGrid,UserRound,Search,Heart,ShoppingBag,ChevronDown,Menu,Trash2,Check,Truck,Package,Clock3,MessageCircle,Plus,X} from "lucide-react";
+import {categoryCovers,categoryPath,inCategory,initial,governorates,hasRegions,networkKeys,networks,shippingFree,methods,money,normalize,numberOf,payments,request,states,type Product,type Store,type Order} from "@/lib/catalog";
 import {Brand,Modal,Price,Quantity,Select,Summary} from "./ui";
 import {slugOf,variantItem} from "@/lib/products";
 import {Checkout,type Receipt} from "./checkout";
@@ -19,10 +19,16 @@ const viewPath=(v:View)=>v==="account"?"/account":v==="home"?"/":v==="all"?"/pro
 const titleOf=(v:View)=>v==="account"?"حسابي":navigation.find(n=>n[0]===v)?.[1]||"";
 function load<T,>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(key)??"null")??fallback}catch{return fallback}}
 function save(key:string,value:any){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
-function CategoryCover({name,image,fallback}:{name:string;image?:string;fallback?:string}){
- const [broken,fail]=useState("");
- const src=image&&image!==broken?image:fallback;
- return src&&src!==broken?<img src={src} referrerPolicy="no-referrer" alt="" onError={()=>fail(src)}/>:<span aria-hidden="true">{name.slice(0,1)}</span>;
+function CategoryCover({name,sources}:{name:string;sources:string[]}){
+ const [failed,markFailed]=useState<string[]>([]);
+ const src=sources.find(url=>!failed.includes(url));
+ function skip(){
+  if(src)markFailed(current=>current.includes(src)?current:[...current,src]);
+ }
+ return <span className="category-art" aria-hidden="true">
+  {src?<img key={src} src={src} referrerPolicy="no-referrer" alt="" onError={skip}
+   ref={node=>{if(node?.complete&&!node.naturalWidth)skip()}}/>:Array.from(name.trim())[0]}
+ </span>;
 }
 
 export default function Storefront({start,view,categoryId,term="",productId}:{start:Store|null;view:View;categoryId?:number;term?:string;productId?:string}){
@@ -47,8 +53,33 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  const names=new Map(categories.map(c=>[c.id,c.name]));
  const currentCategory=categories.find(c=>c.id===categoryId);
  const category=currentCategory?.name;
+ const activeFilter=useRef<HTMLAnchorElement>(null);
+ useEffect(()=>{
+  const selected=activeFilter.current;
+  const strip=selected?.parentElement;
+  if(!selected||!strip)return;
+  const showSelected=()=>{
+   const bounds=strip.getBoundingClientRect(),item=selected.getBoundingClientRect();
+   if(item.left<bounds.left||item.right>bounds.right)
+    strip.scrollLeft+=item.left-bounds.left+(item.width-bounds.width)/2;
+  };
+  showSelected();
+  const observer=new ResizeObserver(showSelected);
+  observer.observe(strip);
+  return ()=>observer.disconnect();
+ },[currentCategory]);
  const featured=categories.filter(c=>c.featured);
  const homeCategories=featured.length?featured:categories;
+ const covers=useMemo(()=>categoryCovers(categories,products),[categories,products]);
+ function cover(c:Store["categories"][number]){
+  const sources=covers.get(c.id)??[];
+  // Account and individual product pages only allow local artwork.
+  const allowed=view==="account"||productId?sources.filter(url=>url.startsWith("/")):sources;
+  return <CategoryCover name={c.name} sources={allowed}/>;
+ }
+ function categoryLink(c:Store["categories"][number]){
+  return <a className="category-link" key={c.id} href={categoryPath(c.id,c.slug)}>{cover(c)}{c.name}</a>;
+ }
  const heading=term?"نتائج البحث عن «"+term+"»":categoryId!==undefined?(category??(loaded?"القسم غير موجود":"جارٍ تحميل القسم…")):view==="home"?"مختارات لكِ":titleOf(view);
  const current=slides[slide];
  const single=products.find(p=>p.id===productId);
@@ -123,7 +154,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  <a className={v===view&&categoryId===undefined?"active":""} href={viewPath(v)}>{label}</a>
  {index===1&&categories.length>0&&<div className="drop" ref={menu}>
  <button className={categoryId!==undefined?"active":""} aria-expanded={dropdown} onClick={()=>drop(!dropdown)}>الأقسام <ChevronDown size={15}/></button>
- {dropdown&&<div className="dropdown">{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}</div>}
+ {dropdown&&<div className="dropdown">{categories.map(categoryLink)}</div>}
  </div>}</div>)}</>;
  function fav(p:Product){
   const liked=likes.includes(p.id);
@@ -195,12 +226,11 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  </section>}
  {offline&&<p className="error wrap">تعذّر تحميل الأسعار الحالية. <button onClick={refresh}>إعادة المحاولة</button></p>}
  {view==="home"&&categories.length>0&&<section className="wrap categories"><div className="section-head"><h2>تسوّقي حسب القسم</h2><a className="all-link" href="/products">عرض الكل</a></div>
- <div className="cat-grid">{homeCategories.map(c=>{
-  const cover=products.find(p=>inCategory(categories,p.category,c.id));
-  return <a key={c.id} className="category" href={categoryPath(c.id,c.slug)}>
-   <span><CategoryCover name={c.name} image={c.image} fallback={cover?.photo}/></span><strong>{c.name}</strong>
-  </a>
- })}</div></section>}
+ <div className="cat-grid">{homeCategories.map(c=>
+  <a key={c.id} className="category" href={categoryPath(c.id,c.slug)}>
+   {cover(c)}<strong>{c.name}</strong>
+  </a>)}</div>
+</section>}
  {view==="account"?<CustomerAccount key={receipt?.id} customer={customer} onChange={session}
   restoring={restoring} unavailable={unavailable} reload={reload} checkout={resumeCheckout&&count>0}
   cartCount={count} savedCount={saved.length} showBag={()=>open("bag")} showSaved={()=>open("likes")}/>:
@@ -209,11 +239,17 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
   {productContent(single,true)}
  </section>:<section className="wrap collection" id="products">
  {view!=="home"&&<div className="crumbs"><a href="/">الرئيسية</a>{categoryId!==undefined&&<> / <a href="/products">كل المنتجات</a></>}</div>}
- <div className="section-head">{view==="home"?<h2>{heading}</h2>:<h1>{heading}</h1>}
+ <div className="section-head">{view==="home"?<h2>{heading}</h2>:currentCategory?
+  <h1 className="category-title">{cover(currentCategory)}{heading}</h1>:<h1>{heading}</h1>}
  <Select value={sort} onChange={e=>sortBy(e.target.value)} aria-label="ترتيب حسب السعر"><option value="default">ترتيب حسب</option><option value="asc">الأقل سعرًا</option><option value="desc">الأعلى سعرًا</option></Select>
  </div>
  {currentCategory?.description&&<p className="muted category-description">{currentCategory.description}</p>}
- {view!=="home"&&<div className="filters"><a className={categoryId===undefined&&view==="all"&&!term?"selected":""} href="/products">الكل</a>{categories.map(c=><a className={categoryId===c.id?"selected":""} aria-current={categoryId===c.id?"page":undefined} key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}</div>}
+ {view!=="home"&&<div className="filters" role="navigation" aria-label="أقسام المنتجات">
+  <a className={categoryId===undefined&&view==="all"&&!term?"selected":""} href="/products"><LayoutGrid size={18} aria-hidden="true"/>الكل</a>
+  {categories.map(c=><a ref={categoryId===c.id?activeFilter:undefined} className={categoryId===c.id?"selected":""} aria-current={categoryId===c.id?"page":undefined} key={c.id} href={categoryPath(c.id,c.slug)}>
+   {cover(c)}{c.name}
+  </a>)}
+ </div>}
  <div className="product-grid">{(view==="home"?results.slice(0,8):results).map(p=><article key={p.id}>
  <div className="product-image"><button onClick={()=>detailOf(p)} aria-label={p.name}><img src={p.photo} loading="lazy" alt={p.name}/></button>
  {fav(p)}{p.old>p.price&&<span className="sale">خصم {Math.round(100-p.price*100/p.old)}٪</span>}</div>
@@ -238,7 +274,7 @@ export default function Storefront({start,view,categoryId,term="",productId}:{st
  {networkKeys.some(key=>s.social?.[key])&&<div className="social-links" aria-label="حسابات المتجر">{networkKeys.map(key=>s.social?.[key]&&<a key={key} href={s.social[key]} rel="noopener noreferrer" target="_blank">{networks[key]}</a>)}</div>}
  <span>جميع الأسعار بالجنيه المصري</span></div></footer>
  {panel&&<Modal key={panel} title={head[panel]} close={()=>open("")} size={panel==="detail"?"detail":panel==="success"||panel==="status"?"center":""}>
- {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(c=><a key={c.id} href={categoryPath(c.id,c.slug)}>{c.name}</a>)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
+ {panel==="menu"&&<div className="mobile-menu pad"><a href="/account">{customer?"حسابي":"تسجيل الدخول"}</a>{navigation.map(([v,name])=><a key={v} href={viewPath(v)}>{name}</a>)}{categories.length>0&&<h3>الأقسام</h3>}{categories.map(categoryLink)}{last&&<button onClick={()=>open("status")}>متابعة آخر طلب</button>}</div>}
  {panel==="search"&&<div className="pad"><form className="searchbox" onSubmit={e=>{e.preventDefault();go("all",query.trim())}}><Search size={21}/><input autoFocus placeholder="ابحثي عن منتج أو قسم" value={query} maxLength={65} onChange={e=>search(e.target.value)}/>{query&&<button type="button" aria-label="مسح" onClick={()=>search("")}><X size={18}/></button>}</form><h3>{query?"نتائج البحث":"اقتراحات لكِ"}</h3>{matches.map(p=>small(p))}{matches.length?<button className="secondary wide" onClick={()=>go("all",query.trim())}>عرض كل النتائج</button>:empty("جرّبي اسم منتج أو قسم تاني.")}</div>}
  {panel==="likes"&&<div className="pad">{saved.length?saved.map(p=>small(p)):empty("لسه ما اخترتيش أي قطعة للمفضلة.")}</div>}
  {panel==="detail"&&detail&&productContent(detail)}

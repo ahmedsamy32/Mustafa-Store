@@ -26,6 +26,9 @@ try{
   seen.add(nonce);
   assert.match(policy,/frame-ancestors 'none'/);
   assert.match(policy,/object-src 'none'/);
+  const images=policy.match(/img-src [^;]+/)[0];
+  if(path.startsWith("/account"))assert.doesNotMatch(images,/https:/);
+  else assert.match(images,/https:/);
   assert.doesNotMatch(policy,/unsafe-inline|unsafe-eval/);
   if(path.startsWith("/account"))assert.equal(h.get("x-robots-tag"),"noindex, nofollow");
   assert.equal(h.get("x-frame-options"),"DENY");

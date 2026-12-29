@@ -11,6 +11,24 @@ export function categoryImageAllowed(src:string){
 export const categoryPath=(id:number,slug?:string)=>"/category/"+encodeURIComponent(slug||String(id));
 export const inCategory=(categories:Category[],id:number,target:number)=>id===target||categories.some(c=>c.id===id&&c.parent===target);
 export const visibleCategories=(categories:Category[])=>categories.filter(c=>c.active!==false&&(c.parent==null||categories.some(p=>p.id===c.parent&&p.active!==false)));
+// Keep the uploaded cover first, then try other visible products, including child categories.
+export function categoryCovers(categories:Category[],products:Product[]){
+ const visible=visibleCategories(categories);
+ const parents=new Map(visible.map(c=>[c.id,c.parent]));
+ const sources=new Map<number,string[]>();
+ for(const c of visible)sources.set(c.id,c.image&&categoryImageAllowed(c.image)?[c.image]:[]);
+ for(const p of products){
+  if(!p.shown||!parents.has(p.category)||!p.photo||!categoryImageAllowed(p.photo))continue;
+  const add=(id:number)=>{
+   const images=sources.get(id);
+   if(images&&images.length<3&&!images.includes(p.photo))images.push(p.photo);
+  };
+  add(p.category);
+  const parent=parents.get(p.category);
+  if(parent!=null)add(parent);
+ }
+ return sources;
+}
 export const governorates=["القاهرة","الجيزة","الإسكندرية","الدقهلية","البحر الأحمر","البحيرة","الفيوم","الغربية","الإسماعيلية","المنوفية","المنيا","القليوبية","الوادي الجديد","السويس","أسوان","أسيوط","بني سويف","بورسعيد","دمياط","الشرقية","جنوب سيناء","كفر الشيخ","مطروح","الأقصر","قنا","شمال سيناء","سوهاج"] as const;
 export const networks={facebook:"فيسبوك",instagram:"إنستجرام",tiktok:"تيك توك",youtube:"يوتيوب"} as const;
 export type Network=keyof typeof networks;
