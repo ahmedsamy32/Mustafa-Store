@@ -42,7 +42,7 @@ const upload=await import("../app/api/upload/route.ts");
 const customer={id:crypto.randomUUID(),name:"Test",phone:"01000000000"};
 const auth=mockAuth();
 const credentials={action:"login",phone:customer.phone,password:"Fixture-12345"};
-auth.add({id:customer.id,email:customer.phone+"@mustafa-store.local",password:credentials.password,
+auth.add({id:customer.id,email:customer.phone+"@mustafa-store.example.com",password:credentials.password,
  data:{full_name:customer.name,phone:customer.phone}});
 const tables={
  mustafa_settings:[{id:1,revision:1,data:initial.settings}],
