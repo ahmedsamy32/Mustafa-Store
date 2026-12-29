@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Modal,OrderProduct} from "./ui";
 import {consumeReceipt,OrderTracking} from "./customer-store";
-import {ChevronDown,Clock3,Eye,EyeOff,Heart,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
+import {ChevronDown,Clock3,Eye,EyeOff,Heart,KeyRound,LogOut,Package,RefreshCw,ShoppingBag,UserRound} from "lucide-react";
 import {cleanMobile,digits,methods,mobile,money,numberOf,payments,request,states,type CustomerOrder,type CustomerProfile} from "@/lib/catalog";
 import "./customer.css";
 
@@ -158,19 +158,81 @@ function MyOrders({profile,expire,paid}:TrackingProps&{profile:CustomerProfile})
  </section>;
 }
 
-function Password({confirm=false,register}:{confirm?:boolean;register:boolean}){
+function Password({name="password",label="كلمة المرور",register=false}:{
+ name?:"password"|"confirmation"|"currentPassword"|"newPassword";label?:string;register?:boolean
+}){
  const [visible,show]=useState(false);
- const name=confirm?"confirmation":"password";
  return <div className="customer-field">
-  <label htmlFor={"customer-"+name}>{confirm?"تأكيد كلمة المرور":"كلمة المرور"}</label>
+  <label htmlFor={"customer-"+name}>{label}</label>
   <div>
    <input type={visible?"text":"password"} name={name} id={"customer-"+name} dir="ltr" autoComplete={register?"new-password":"current-password"}
-    minLength={8} maxLength={128} required placeholder={register&&!confirm?"8 أحرف على الأقل":undefined}/>
-   <button type="button" aria-label={(visible?"إخفاء ":"إظهار ")+(confirm?"تأكيد كلمة المرور":"كلمة المرور")} onClick={()=>show(!visible)}>
+    minLength={8} maxLength={128} required placeholder={register&&name!=="confirmation"?"8 أحرف على الأقل":undefined}/>
+   <button type="button" aria-label={(visible?"إخفاء ":"إظهار ")+label} onClick={()=>show(!visible)}>
     {visible?<EyeOff size={19}/>:<Eye size={19}/>}
    </button>
   </div>
  </div>;
+}
+
+function ChangePassword({customer,onChange,expire,busy,wait}:Pick<AccountProps,"onChange"|"expire">&{
+ customer:CustomerProfile;busy:boolean;wait:(pending:boolean)=>void;
+}){
+ const [open,expand]=useState(false);
+ const [error,fail]=useState(""),[saved,confirm]=useState(false),[warning,warn]=useState("");
+ const button=useRef<HTMLButtonElement>(null);
+ function toggle(next:boolean){
+  expand(next);fail("");confirm(false);warn("");
+  if(!next)button.current?.focus();
+ }
+ async function update(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  if(busy)return;
+  const form=e.currentTarget;
+  const data=new FormData(form);
+  const currentPassword=String(data.get("currentPassword")??"");
+  const newPassword=String(data.get("newPassword")??"");
+  const confirmation=String(data.get("confirmation")??"");
+  if([currentPassword,newPassword].some(value=>!value.trim()||value.length<8||value.length>128))
+   return fail("أدخلي كلمة المرور الحالية والجديدة، من 8 إلى 128 حرفًا لكل منهما.");
+  if(currentPassword===newPassword)return fail("اختاري كلمة مرور جديدة تختلف عن الحالية.");
+  if(newPassword!==confirmation)return fail("كلمتا المرور غير متطابقتين.");
+  wait(true);fail("");
+  try{
+   const result=await request("customer",{action:"password",accountId:customer.id,currentPassword,newPassword,confirmation});
+   if(!form.isConnected)return;
+   if(result.updated!==true||result.customer?.id!==customer.id||!Number.isFinite(result.remaining)||result.remaining<=0)
+    return fail("تعذّر تأكيد تغيير كلمة المرور. حدّثي الصفحة للتحقق من الحساب.");
+   form.reset();expand(false);confirm(true);warn(typeof result.warning==="string"?result.warning:"");
+   onChange(result.customer,result.remaining);
+  }catch(err){
+   if(!form.isConnected)return;
+   const status=(err as {status?:number}).status;
+   if(status===401)return expire();
+   fail(err instanceof TypeError?"تعذّر الاتصال بالمتجر. حاولي مرة أخرى.":(err as Error).message);
+  }finally{wait(false)}
+ }
+ useEffect(()=>{if(saved)button.current?.focus()},[saved]);
+ return <>
+  <button type="button" ref={button} className="password-toggle" aria-expanded={open} aria-controls={open?"change-password":undefined}
+   disabled={busy} onClick={()=>toggle(!open)}>
+   <KeyRound size={19}/>تغيير كلمة المرور<ChevronDown size={17}/>
+  </button>
+  {open&&<form id="change-password" className="customer-password" method="post" noValidate onSubmit={update}>
+   <fieldset disabled={busy}>
+    <p className="customer-note">بعد الحفظ، هتحتاجي تسجّلي الدخول من جديد على الأجهزة التانية.</p>
+    <Password name="currentPassword" label="كلمة المرور الحالية"/>
+    <Password name="newPassword" label="كلمة المرور الجديدة" register/>
+    <Password name="confirmation" label="تأكيد كلمة المرور الجديدة" register/>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <div className="password-actions">
+     <button type="submit" className="primary">{busy?"جارٍ الحفظ…":"حفظ كلمة المرور"}</button>
+     <button type="button" className="text-button" onClick={()=>toggle(false)}>إلغاء</button>
+    </div>
+   </fieldset>
+  </form>}
+  {saved&&<p className="password-success" role="status">تم تغيير كلمة المرور بنجاح.</p>}
+  {warning&&<p className="password-warning" role="alert">{warning}</p>}
+ </>;
 }
 
 type AccountProps=TrackingProps&{
@@ -219,6 +281,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
      </div>
      <button onClick={showBag}><ShoppingBag size={19}/>سلة التسوق<bdi>{cartCount}</bdi></button>
      <button onClick={showSaved}><Heart size={19}/>المفضلة<bdi>{savedCount}</bdi></button>
+     <ChangePassword key={customer.id} customer={customer} onChange={onChange} expire={expire} busy={busy} wait={wait}/>
      <button disabled={busy} onClick={logout}><LogOut size={19}/>تسجيل الخروج</button>
      {alert}
     </section>
@@ -238,7 +301,7 @@ export function CustomerAccount({customer,onChange,restoring,unavailable,reload,
        <label>رقم الموبايل<input type="tel" dir="ltr" name="phone" required autoComplete="username"
         placeholder="01XXXXXXXXX" maxLength={24} value={number} onChange={e=>setNumber(digits(e.target.value))}/></label>
        <Password register={register}/>
-       {register&&<Password register confirm/>}
+       {register&&<Password register name="confirmation" label="تأكيد كلمة المرور"/>}
        {register&&<p className="customer-note">الرقم للدخول فقط. مش هنبعت كود تحقق، ومش هنربط طلبات سابقة بالحساب.</p>}
        {alert}
        <button className="primary wide" type="submit">{busy?"لحظة من فضلك…":register?"إنشاء حسابي":"دخول"}</button>

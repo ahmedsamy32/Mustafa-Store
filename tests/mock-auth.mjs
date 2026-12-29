@@ -48,10 +48,23 @@ export function mockAuth(){
   }
   const active=sessions.get(token);
   if(!active)return fail("session_not_found",401);
+  if(action==="user"&&request.method==="PUT"){
+   const {password,current_password}=await request.json();
+   const account=users.get(active.user.email);
+   if(!account||current_password!==account.password)return fail("invalid_credentials");
+   if(password==="Rejected-Password")return fail("weak_password",422);
+   account.password=password;
+   return Response.json(active.user);
+  }
   if(action==="user")return Response.json(active.user);
   if(action==="logout"){
-   assert.equal(url.searchParams.get("scope"),"local");
-   sessions.delete(token);
+   const scope=url.searchParams.get("scope");
+   if(scope==="others"){
+    for(const [jwt,s] of sessions)if(s.user.id===active.user.id&&jwt!==token)sessions.delete(jwt);
+   }else{
+    assert.equal(scope,"local");
+    sessions.delete(token);
+   }
    return new Response(null,{status:204});
   }
   throw Error("Unknown auth operation");

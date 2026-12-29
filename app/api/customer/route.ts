@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {db,json,error,safe,withDatabase} from "@/lib/backend";
 import {cleanMobile,mobile} from "@/lib/catalog";
-import {authenticate,signOut,withCustomer} from "@/lib/customer-session";
+import {authenticate,changePassword,signOut,withCustomer} from "@/lib/customer-session";
 import {readJson} from "@/lib/request-body";
 import {throttle} from "@/lib/request-limits";
 
@@ -11,6 +11,8 @@ const number=z.string().trim().max(40).transform(cleanMobile).refine(n=>mobile.t
 const password=z.string().min(8).max(128);
 const input=z.discriminatedUnion("action",[
  z.object({action:z.literal("logout")}).strict(),
+ z.object({action:z.literal("password"),accountId:z.string().uuid(),currentPassword:password,
+  newPassword:password,confirmation:password}).strict(),
  z.object({action:z.literal("login"),phone:number,password}).strict(),
  z.object({action:z.literal("register"),name:z.string().trim().max(90).default(""),phone:number,password,confirmation:password}).strict()
 ]);
@@ -27,9 +29,14 @@ export const POST=withDatabase(async req=>{
  const body=await readJson(req,4096);
  if(body instanceof Response)return body;
  const result=input.safeParse(body.data);
- if(!result.success)return error("راجعي رقم الموبايل المصري وكلمة المرور من 8 إلى 128 حرفًا.");
+ if(!result.success){
+  if(body.data&&typeof body.data==="object"&&"action" in body.data&&body.data.action==="password")
+   return error("راجعي كلمة المرور الحالية والجديدة والتأكيد. طول كلمة المرور من 8 إلى 128 حرفًا.");
+  return error("راجعي رقم الموبايل المصري وكلمة المرور من 8 إلى 128 حرفًا.");
+ }
  const data=result.data;
  if(data.action==="logout")return signOut(req);
+ if(data.action==="password")return throttle(req,"customerPassword")??changePassword(req,data);
  const limited=throttle(req,data.action==="register"?"customerRegister":"customerLogin");
  if(limited)return limited;
  if(data.action==="register"){

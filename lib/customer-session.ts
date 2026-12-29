@@ -173,6 +173,49 @@ export function withCustomer(scope:"checkout"|"wishlist"|"tracking"|null,handler
  });
 }
 
+type PasswordChange={accountId:string;currentPassword:string;newPassword:string;confirmation:string};
+export async function changePassword(req:Request,change:PasswordChange){
+ const active=await restore(req);
+ if(!active||active.customer.id!==change.accountId)return error("سجّلي الدخول مرة أخرى لتغيير كلمة المرور.",401);
+ const respond=(r:Response)=>active.renewed?saveCookie(r,active.renewed):r;
+ const {currentPassword,newPassword,confirmation}=change;
+ if(newPassword!==confirmation)return respond(error("تأكيد كلمة المرور غير مطابق."));
+ if(!newPassword.trim()||newPassword===currentPassword)
+  return respond(error("اختاري كلمة مرور جديدة تختلف عن الحالية ولا تتكون من مسافات فقط."));
+
+ // A fresh, user-scoped session verifies the current password before the change.
+ const {customer}=active;
+ const {auth}=client();
+ const login=await auth.signInWithPassword({email:phoneToEmail(customer.phone),password:currentPassword});
+ if(login.error?.status===429)return respond(error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429));
+ checkError(login.error);
+ const session=login.data.session;
+ if(!session)return respond(error("كلمة المرور الحالية غير صحيحة."));
+ let keep=false;
+ try{
+  if(session.user.id!==customer.id||!ownsIdentity(session.user,customer.phone))
+   return respond(error("تغيّر الحساب. سجّلي الدخول مرة أخرى.",401));
+  const result=await auth.updateUser({password:newPassword,current_password:currentPassword});
+  if(result.error){
+   if(result.error.status===429)return respond(error("محاولات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.",429));
+   checkError(result.error);
+   if(result.error.code==="weak_password")return respond(error("اختاري كلمة مرور أقوى."));
+   if(result.error.code==="same_password")return respond(error("اختاري كلمة مرور مختلفة عن الحالية."));
+   return respond(error("تعذّر تغيير كلمة المرور. راجعي البيانات وحاولي مرة أخرى."));
+  }
+  if(result.data.user?.id!==customer.id||!ownsIdentity(result.data.user,customer.phone))
+   throw Error("Password change not confirmed");
+  const current=tokens(session,customer.phone);
+  const revoked=await auth.signOut({scope:"others"}).catch(()=>null);
+  const warning=revoked&&!revoked.error?undefined:"تعذّر تأكيد تسجيل الخروج من الأجهزة الأخرى.";
+  const resultCookie=await saveCookie(json({updated:true,customer,remaining:remaining(current),warning}),current);
+  keep=true;
+  return resultCookie;
+ }finally{
+  if(!keep)await auth.signOut({scope:"local"}).catch(()=>null);
+ }
+}
+
 export async function signOut(req:Request){
  let failed=false;
  try{
